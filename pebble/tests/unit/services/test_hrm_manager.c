@@ -6,6 +6,7 @@
 
 #include <pbl/kernel/time.h>
 #include <pbl/kernel/types.h>
+#include <pbl/util/math.h>
 #include <pbl/util/size.h>
 #include <pbl/util/testing.h>
 #include <pbl/util/units.h>
@@ -1213,6 +1214,165 @@ PBL_TEST(hrm_manager, live_off_wrist_subscription_keeps_sensor_on) {
     fake_sys_work_callbacks_invoke_pending();
   }
   pbl_test_assert(hrm_ppg_is_running());
+  sys_hrm_manager_unsubscribe(session_ref);
+}
+
+static const HRMData s_off_wrist_data = {
+  .features = HRMFeature_BPM,
+  .off_wrist = true,
+};
+
+static HRMSessionRef prv_subscribe_background_live_hr(void) {
+  stub_pebble_tasks_set_current(PebbleTask_SysWorkq);
+  HRMSessionRef session_ref = hrm_manager_subscribe_with_callback(
+      INSTALL_ID_INVALID, 1, 0, HRMFeature_BPM, false /*low_latency*/, prv_fake_hrm_1_cb, nullptr);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(hrm_ppg_is_running());
+  return session_ref;
+}
+
+// Report off-wrist long enough to confirm it
+static void prv_confirm_off_wrist(void) {
+  hrm_manager_new_data_cb(&s_off_wrist_data);
+  prv_advance_time_ms(HRM_OFF_WRIST_CONFIRM_SEC * PBL_MSEC_PER_SEC);
+  hrm_manager_new_data_cb(&s_off_wrist_data);
+  fake_sys_work_callbacks_invoke_pending();
+}
+
+static void prv_fire_update_timer(void) {
+  prv_advance_time_ms(fake_work_timeout_ms(prv_get_timer()));
+  fake_work_fire(prv_get_timer());
+  fake_sys_work_callbacks_invoke_pending();
+}
+
+PBL_TEST(hrm_manager, off_wrist_pauses_background_live_hr) {
+  HRMSessionRef session_ref = prv_subscribe_background_live_hr();
+
+  prv_confirm_off_wrist();
+  pbl_test_assert(!hrm_ppg_is_running());
+  pbl_test_assert_eq(fake_work_timeout_ms(prv_get_timer()),
+                    HRM_OFF_WRIST_BACKOFF_MIN_SEC * PBL_MSEC_PER_SEC);
+
+  prv_fire_update_timer();
+  pbl_test_assert(hrm_ppg_is_running());
+
+  sys_hrm_manager_unsubscribe(session_ref);
+}
+
+PBL_TEST(hrm_manager, brief_off_wrist_keeps_sampling) {
+  HRMSessionRef session_ref = prv_subscribe_background_live_hr();
+
+  hrm_manager_new_data_cb(&s_off_wrist_data);
+  prv_advance_time_ms((HRM_OFF_WRIST_CONFIRM_SEC - 1) * PBL_MSEC_PER_SEC);
+  prv_fake_send_new_data();
+  prv_advance_time_ms(2 * PBL_MSEC_PER_SEC);
+  for (int i = 0; i <= HRM_CHECK_SENSOR_DISABLE_COUNT; ++i) {
+    hrm_manager_new_data_cb(&s_off_wrist_data);
+    fake_sys_work_callbacks_invoke_pending();
+  }
+  pbl_test_assert(hrm_ppg_is_running());
+
+  sys_hrm_manager_unsubscribe(session_ref);
+}
+
+PBL_TEST(hrm_manager, off_wrist_backoff_doubles_up_to_max) {
+  HRMSessionRef session_ref = prv_subscribe_background_live_hr();
+
+  uint32_t expected_sec = HRM_OFF_WRIST_BACKOFF_MIN_SEC;
+  for (int i = 0; i < 6; ++i) {
+    prv_confirm_off_wrist();
+    pbl_test_assert(!hrm_ppg_is_running());
+    pbl_test_assert_eq(fake_work_timeout_ms(prv_get_timer()), expected_sec * PBL_MSEC_PER_SEC);
+    prv_fire_update_timer();
+    pbl_test_assert(hrm_ppg_is_running());
+    expected_sec = PBL_MIN(expected_sec * 2, HRM_OFF_WRIST_BACKOFF_MAX_SEC);
+  }
+  pbl_test_assert_eq(expected_sec, HRM_OFF_WRIST_BACKOFF_MAX_SEC);
+
+  sys_hrm_manager_unsubscribe(session_ref);
+}
+
+PBL_TEST(hrm_manager, on_wrist_resets_off_wrist_backoff) {
+  HRMSessionRef session_ref = prv_subscribe_background_live_hr();
+
+  prv_confirm_off_wrist();
+  prv_fire_update_timer();
+  prv_fake_send_new_data();
+
+  prv_confirm_off_wrist();
+  pbl_test_assert(!hrm_ppg_is_running());
+  pbl_test_assert_eq(fake_work_timeout_ms(prv_get_timer()),
+                    HRM_OFF_WRIST_BACKOFF_MIN_SEC * PBL_MSEC_PER_SEC);
+
+  sys_hrm_manager_unsubscribe(session_ref);
+}
+
+PBL_TEST(hrm_manager, wearer_moved_ends_off_wrist_backoff) {
+  HRMSessionRef session_ref = prv_subscribe_background_live_hr();
+
+  prv_confirm_off_wrist();
+  pbl_test_assert(!hrm_ppg_is_running());
+
+  hrm_manager_handle_wearer_moved();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(hrm_ppg_is_running());
+
+  // The doubling is kept, so a false wake backs off longer next time
+  prv_confirm_off_wrist();
+  pbl_test_assert(!hrm_ppg_is_running());
+  pbl_test_assert_eq(fake_work_timeout_ms(prv_get_timer()),
+                    2 * HRM_OFF_WRIST_BACKOFF_MIN_SEC * PBL_MSEC_PER_SEC);
+
+  sys_hrm_manager_unsubscribe(session_ref);
+}
+
+PBL_TEST(hrm_manager, off_wrist_backoff_spares_apps) {
+  HRMSessionRef app_ref = sys_hrm_manager_app_subscribe(1, 1, 0, HRMFeature_BPM);
+  HRMSessionRef background_ref = prv_subscribe_background_live_hr();
+
+  prv_confirm_off_wrist();
+  pbl_test_assert(hrm_ppg_is_running());
+  pbl_test_assert(!prv_get_subscriber_state_from_ref(background_ref)->is_due);
+
+  sys_hrm_manager_unsubscribe(background_ref);
+  stub_pebble_tasks_set_current(PebbleTask_App);
+  sys_hrm_manager_unsubscribe(app_ref);
+}
+
+PBL_TEST(hrm_manager, on_wrist_during_app_sampling_ends_backoff) {
+  HRMSessionRef app_ref = sys_hrm_manager_app_subscribe(1, 1, 0, HRMFeature_BPM);
+  HRMSessionRef background_ref = prv_subscribe_background_live_hr();
+
+  prv_confirm_off_wrist();
+  pbl_test_assert(!prv_get_subscriber_state_from_ref(background_ref)->is_due);
+
+  prv_fake_send_new_data();
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(prv_get_subscriber_state_from_ref(background_ref)->is_due);
+
+  sys_hrm_manager_unsubscribe(background_ref);
+  stub_pebble_tasks_set_current(PebbleTask_App);
+  sys_hrm_manager_unsubscribe(app_ref);
+}
+
+PBL_TEST(hrm_manager, unplugging_ends_off_wrist_backoff) {
+  fake_event_set_callback(prv_charger_event_cb);
+  HRMSessionRef session_ref = prv_subscribe_background_live_hr();
+
+  prv_confirm_off_wrist();
+  pbl_test_assert(!hrm_ppg_is_running());
+
+  // A battery update without unplugging keeps the backoff
+  prv_put_battery_state_change_event(false /* is plugged in */);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(!hrm_ppg_is_running());
+
+  prv_put_battery_state_change_event(true /* is plugged in */);
+  fake_sys_work_callbacks_invoke_pending();
+  prv_put_battery_state_change_event(false /* is plugged in */);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(hrm_ppg_is_running());
+
   sys_hrm_manager_unsubscribe(session_ref);
 }
 
