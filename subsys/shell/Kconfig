@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig SHELL
+    bool "Shell"
+    depends on CONSOLE
+    select CONSOLE_INPUT
+    select KERNEL_SYS_WORKQ
+    select KERNEL_SYS_WORKQ_HIGH
+    help
+      Command shell. Commands register themselves with
+      PBL_SHELL_CMD_REGISTER() and run on SysWorkq, one shell instance per
+      backend.
+
+if SHELL
+
+config SHELL_CMD_BUFF_SIZE
+    int "Command line buffer size"
+    default 128
+    help
+      Longest command line, in bytes, a shell accepts.
+
+config SHELL_ARGC_MAX
+    int "Maximum number of arguments"
+    default 12
+    help
+      Most words a command line may have, the command included.
+
+config SHELL_PRINTF_BUFF_SIZE
+    int "Print buffer size"
+    default 128
+    help
+      Stack buffer each print is formatted into; longer output is truncated.
+
+config SHELL_RX_BUFF_SIZE
+    int "Receive buffer size"
+    range 16 255
+    default 64
+    help
+      Characters an interactive shell queues from its backend before they
+      are processed.
+
+config SHELL_HISTORY
+    bool "Command history"
+    default y
+    help
+      Recall earlier command lines of an interactive shell with the up and
+      down arrow keys, or Ctrl-P and Ctrl-N.
+
+config SHELL_HISTORY_BUFF_SIZE
+    int "Command history buffer size"
+    depends on SHELL_HISTORY
+    range 32 4096
+    default 512
+    help
+      Bytes of command lines kept per shell instance, each line taking its
+      length plus one. The oldest lines are dropped to make room.
+
+config DRIVER_SHELL
+    bool "Driver shell commands"
+    help
+      Default every driver class shell command on, e.g. gpio, i2c or flash.
+      Each one can still be turned off on its own.
+
+config SUBSYS_SHELL
+    bool "Subsystem shell commands"
+    help
+      Default every subsystem shell command on, e.g. input. Each one can
+      still be turned off on its own.
+
+endif # SHELL

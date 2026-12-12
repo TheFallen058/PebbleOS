@@ -3,35 +3,71 @@
 
 #pragma once
 
-#include "pbl/kernel/compiler.h"
+#include <stdint.h>
 
-#include <pbl/bluetooth/sm_types.h>
-#include <pbl/bluetooth/dis.h>
+/**
+ * @defgroup bluetooth Bluetooth
+ * @ingroup subsys
+ * @brief Bluetooth Low Energy stack interface (@c pbl/bluetooth).
+ *
+ * The subsystem runs the NimBLE host, in its own task, and adds what an application needs around
+ * it: the bond store, the GATT services and clients, pairing confirmation and connection
+ * response times. Everything else is done with NimBLE directly: connections are named by their
+ * handles, and their events are followed with ble_gap_event_listener_register().
+ *
+ * A few events are reported to listeners the application defines, e.g. with
+ * PBL_BT_BOND_LISTENER_DEFINE().
+ *
+ * The NimBLE host reaches its controller through the HCI transport selected with the
+ * @c NIMBLE_HCI_* Kconfig choice: the in-image NimBLE link layer (@c NIMBLE_HCI_NRF52), the SiFli
+ * LCPU over IPC (@c NIMBLE_HCI_SF32LB), H4 over UART (@c NIMBLE_HCI_UART) or a fake controller
+ * (@c NIMBLE_HCI_FAKE). The fake controller, used on QEMU, accepts every HCI command and never
+ * raises an event: the host synchronizes and the GATT server runs, but no link is ever established.
+ *
+ * The watch is a peripheral only. Typical bring-up:
+ *
+ * @code{.c}
+ * pbl_bt_init(); // once, at boot
+ *
+ * int rc = pbl_bt_start(&irk);
+ *
+ * // ...
+ *
+ * pbl_bt_stop();
+ * @endcode
+ * @{
+ */
 
-#include <stdbool.h>
-
-struct PBL_PACKED pbl_bt_config {
-  struct pbl_bt_sm_key root_keys[PBL_BT_SM_ROOT_KEY_TYPE_NUM];
-  struct pbl_bt_dis_info dis_info;
-  struct pbl_bt_addr identity_addr;
-  bool is_hrm_supported_and_enabled;
-};
-
-//! Function that performs one-time initialization of the BT Driver.
-//! The main FW is expected to call this once at boot.
+/**
+ * @brief One-time initialization of the Bluetooth stack.
+ *
+ * Creates the NimBLE host task (and the link layer task when the controller runs in the same
+ * image) and installs the bond store. Call once at boot, before any other function of this
+ * API.
+ */
 void pbl_bt_init(void);
 
-//! Starts the Bluetooth stack.
-//! @return True if the stack started successfully.
-bool pbl_bt_start(struct pbl_bt_config *config);
+/**
+ * @brief Start the Bluetooth stack.
+ *
+ * Adds the GATT services (see PBL_BT_GATTS_SERVICE_DEFINE()), starts the host and waits for it to
+ * synchronize with the controller and set the identity address up. Does nothing if the stack is
+ * already running.
+ *
+ * @param irk The local Identity Resolving Key, 16 bytes. Only read during the call.
+ * @retval 0 The stack is running.
+ * @retval -EBUSY It is starting or stopping.
+ * @retval -EIO The GATT services could not be registered.
+ * @retval -EADDRNOTAVAIL There is no identity address.
+ */
+int pbl_bt_start(const uint8_t irk[16]);
 
-//! Stops the Bluetooth stack.
+/**
+ * @brief Stop the Bluetooth stack.
+ *
+ * Blocks until the host has stopped, then resets the GATT server. Bonds are kept. Does nothing if
+ * the stack is not running.
+ */
 void pbl_bt_stop(void);
 
-//! Powers down the BT controller if has yet to be used
-void pbl_bt_power_down_controller_on_boot(void);
-
-//! Invoked by the BT driver each time the host (re-)synchronizes with the controller.
-//! Consumers can use this to refresh controller state that gets wiped on a host reset
-//! (e.g. advertising data and parameters).
-extern void pbl_bt_handle_host_resynced(void);
+/** @} */

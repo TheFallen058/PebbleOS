@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+config REGULATOR
+    bool
+    help
+      Power rail class (pbl/drivers/regulator.h), selected by the drivers
+      that use regulators.
+
+rsource "Kconfig.nrf54l"
+rsource "Kconfig.sf32lb52_pmuc"
+rsource "Kconfig.sf32lb57_pmuc"
+
+if REGULATOR
+
+rsource "Kconfig.npm1300"
+rsource "Kconfig.stm32h7_pwr"
+rsource "Kconfig.fixed"
+
+module = DRIVER_REGULATOR
+module-str = Regulator
+source "subsys/logging/Kconfig.template.log_level"
+
+endif # REGULATOR

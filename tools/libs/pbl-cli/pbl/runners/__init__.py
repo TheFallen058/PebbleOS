@@ -7,9 +7,15 @@ from .core import (
     RunnerError,
     UnsupportedOperation,
 )
+from .jlink import JLinkRunner
+from .native import NativeRunner
 from .nrfutil import NrfUtilRunner
 from .openocd import OpenOcdRunner
+from .phone import PhoneRunner
+from .probe_rs import ProbeRsRunner
+from .qemu import QemuRunner
 from .sftool import SfToolRunner
+from .wasm import WasmRunner
 
 __all__ = [
     "RunnerCaps",
@@ -29,6 +35,12 @@ RUNNERS = {
         OpenOcdRunner,
         SfToolRunner,
         NrfUtilRunner,
+        ProbeRsRunner,
+        JLinkRunner,
+        QemuRunner,
+        NativeRunner,
+        WasmRunner,
+        PhoneRunner,
     )
 }
 

@@ -1,10 +1,10 @@
 # Font resources (PBF)
 
 Fonts ship in firmware resources as binary PBF files, generated from TTF
-input by `tools/font/fontgen.py` and parsed at runtime by
-`src/fw/applib/graphics/text_resources.c`. The on-disk structs live in
-`src/fw/applib/fonts/fonts_private.h` and
-`src/fw/applib/graphics/text_resources.h`; `tools/font/` also contains
+input by `pebble/tools/font/fontgen.py` and parsed at runtime by
+`pebble/applib/graphics/text_resources.c`. The on-disk structs live in
+`pebble/applib/fonts/fonts_private.h` and
+`pebble/applib/graphics/text_resources.h`; `pebble/tools/font/` also contains
 standalone readers (`dump_font.py`, `pbf_extract.py`, `pbf_repack.py`).
 
 A PBF file is four consecutive sections, all multi-byte fields
@@ -14,6 +14,18 @@ little-endian:
 2. hash table
 3. offset tables
 4. glyph table
+
+(installed-language-packs)=
+
+## Installed language packs
+
+System fonts consult their selected pack's extension, then the other installed
+packs in slot order when a glyph is missing, before using the system fallback
+font or missing-glyph box. Font resources are read on demand; changing a pack
+or the selected language invalidates cached font metadata and glyphs. Custom
+app fonts keep their own glyphs and the existing system fallback behavior.
+Installing and selecting packs is described in
+[Language pack management](../language-packs.md).
 
 ## FontInfo header
 
@@ -117,6 +129,6 @@ Modes:
 
 The body is zero-padded to a multiple of 4 bytes. The firmware streams it
 from the resource while drawing instead of caching it, so glyph size is not
-bound by the glyph cache. `tools/font/pbf_color.py` implements the
+bound by the glyph cache. `pebble/tools/font/pbf_color.py` implements the
 encoding; `pbf_extract.py` and `pbf_repack.py` round-trip color fonts
 through RGBA PNGs.

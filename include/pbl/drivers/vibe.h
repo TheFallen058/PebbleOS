@@ -3,38 +3,87 @@
 
 #pragma once
 
-#include <stdbool.h>
 #include <stdint.h>
 
-#include "system/status_codes.h"
+#include <pbl/device.h>
 
-// motor full power
+/**
+ * @defgroup drivers_vibe Vibration motor
+ * @ingroup drivers
+ * @brief Vibration motor class.
+ *
+ * A vibration motor is a struct pbl_vibe device. Every call into the driver runs with the device
+ * lock held, a recursive mutex.
+ *
+ * @code{.c}
+ * pbl_vibe_start(VIBE, VIBE_STRENGTH_MAX);
+ * // ...
+ * pbl_vibe_stop(VIBE);
+ * @endcode
+ * @{
+ */
+
+/** @brief Full power. */
 #define VIBE_STRENGTH_MAX 100
-// motor full reverse
+/** @brief Full reverse, for drivers that can brake. */
 #define VIBE_STRENGTH_MIN -100
-// motor stopped
+/** @brief Stopped. */
 #define VIBE_STRENGTH_OFF 0
 
-void vibe_init(void);
-void vibe_ctl(bool on);
-void vibe_force_off(void);
-void vibe_set_strength(int8_t strength);
+/** @brief Calibration value of a driver that keeps nothing to persist. */
+#define PBL_VIBE_CALIBRATION_NONE 0xFFU
 
-//! Return the strength that should be used for braking the motor to a stop.
-int8_t vibe_get_braking_strength(void);
+struct pbl_vibe;
 
-//! Calibrate the vibe motor driver for optimal performance.
-//!
-//! If vibration motor has NV memory, calibration data will be stored there on
-//! a successful calibration.
-//!
-//! @retval S_SUCCESS indicating success or failure of calibration.
-//! @retval error Code indicating failure of calibration.
-status_t vibe_calibrate(void);
+/** @brief The board's vibration motor. */
+extern const struct pbl_vibe *const VIBE;
 
-//! Return the driver-specific calibration value computed by the last
-//! successful vibe_calibrate(), for persisting to non-volatile storage.
-uint8_t vibe_get_calibration(void);
+/**
+ * @brief Drive the motor, starting it if stopped.
+ *
+ * Drivers without reverse drive use the absolute value of @p strength.
+ *
+ * @param vibe Vibration motor.
+ * @param strength Strength from @ref VIBE_STRENGTH_MIN to @ref VIBE_STRENGTH_MAX.
+ * @return 0, -ENODEV if the motor is not ready, or a negative errno.
+ */
+int pbl_vibe_start(const struct pbl_vibe *vibe, int8_t strength);
 
-//! Apply a previously stored calibration value to the driver.
-void vibe_apply_calibration(uint8_t cali);
+/**
+ * @brief Stop the motor.
+ *
+ * @param vibe Vibration motor.
+ * @return 0, -ENODEV if the motor is not ready, or a negative errno.
+ */
+int pbl_vibe_stop(const struct pbl_vibe *vibe);
+
+/**
+ * @brief Get the strength that brakes the motor to a stop.
+ *
+ * @param vibe Vibration motor.
+ * @return Braking strength, @ref VIBE_STRENGTH_OFF if the driver does not brake this way.
+ */
+int8_t pbl_vibe_get_braking_strength(const struct pbl_vibe *vibe);
+
+/**
+ * @brief Calibrate the motor driver.
+ *
+ * @param vibe Vibration motor.
+ * @param[out] cali Value to persist and later pass to pbl_vibe_set_calibration(), or
+ *                  @ref PBL_VIBE_CALIBRATION_NONE.
+ * @return 0, -ENOTSUP if the driver cannot calibrate, -ENODEV if the motor is not ready, or a
+ *         negative errno.
+ */
+int pbl_vibe_calibrate(const struct pbl_vibe *vibe, uint8_t *cali);
+
+/**
+ * @brief Apply a calibration value returned by pbl_vibe_calibrate().
+ *
+ * @param vibe Vibration motor.
+ * @param cali Calibration value.
+ * @return 0, -ENOTSUP if the driver cannot calibrate, -ENODEV if the motor is not ready, or a
+ *         negative errno.
+ */
+int pbl_vibe_set_calibration(const struct pbl_vibe *vibe, uint8_t cali);
+
+/** @} */

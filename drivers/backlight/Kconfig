@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig BACKLIGHT
+    bool "Backlight"
+    help
+      Backlight class (pbl/drivers/backlight.h) and its drivers: the
+      brightness, and the color where the hardware mixes one.
+
+if BACKLIGHT
+
+config BACKLIGHT_SHELL
+    bool "Shell commands"
+    default DRIVER_SHELL
+    depends on SHELL
+    help
+      The backlight shell command, to set the brightness and color.
+
+config BACKLIGHT_HAS_COLOR
+    bool
+    help
+      Backlight drivers that support color should select this Kconfig symbol.
+
+rsource "Kconfig.aw9364e"
+rsource "Kconfig.led"
+rsource "Kconfig.pwm"
+rsource "Kconfig.qemu"
+rsource "Kconfig.posix"
+
+module = DRIVER_BACKLIGHT
+module-str = Backlight
+source "subsys/logging/Kconfig.template.log_level"
+
+endif # BACKLIGHT

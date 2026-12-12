@@ -3,68 +3,78 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
-#include <inttypes.h>
 
-#include <pbl/bluetooth/types.h>
+/**
+ * @defgroup bluetooth_responsiveness Responsiveness
+ * @ingroup bluetooth
+ * @brief How fast a connection responds, traded against the power it takes.
+ *
+ * Whoever needs a connection fast asks for a response time on it, for a limited period. The fastest
+ * one asked for is negotiated with the central as connection parameters, set with the
+ * @c BT_RESPONSE_TIME_* options. By default:
+ *
+ * | Response time | Interval | Peripheral latency | Supervision timeout |
+ * | --- | --- | --- | --- |
+ * | @ref PBL_BT_RESPONSE_TIME_MAX | 45 to 60 ms | 4 | 6 s |
+ * | @ref PBL_BT_RESPONSE_TIME_MIN | 15 ms | 0 | 6 s |
+ *
+ * A request the central does not answer is made again, three times at most. Nothing is negotiated
+ * before the first request, nor within a second of connecting.
+ * @{
+ */
 
-#include "pbl/bluetooth/gap_le_connect.h"
-#include "pbl/kernel/compiler.h"
-
-enum pbl_bt_consumer {
-  PBL_BT_CONSUMER_NONE = 0,
-  // Every sub-module has its own consumer name. We try to enter & exit
-  // from low latency states within the same module
-  PBL_BT_CONSUMER_APP,
-  PBL_BT_CONSUMER_LE_PAIRING,
-  PBL_BT_CONSUMER_LE_SERVICE_DISCOVERY,
-  PBL_BT_CONSUMER_MUSIC_SERVICE_INDEFINITE,
-  PBL_BT_CONSUMER_MUSIC_SERVICE_MOMENTARY,
-  PBL_BT_CONSUMER_PP_APP_FETCH,
-  PBL_BT_CONSUMER_PP_APP_MESSAGE,
-  PBL_BT_CONSUMER_PP_AUDIO_ENDPOINT,
-  PBL_BT_CONSUMER_PP_GET_BYTES,
-  PBL_BT_CONSUMER_PP_LOG_DUMP,
-  PBL_BT_CONSUMER_PP_PUT_BYTES,
-  PBL_BT_CONSUMER_PP_SCREENSHOT,
-  PBL_BT_CONSUMER_PP_VOICE_ENDPOINT,
-  PBL_BT_CONSUMER_PROMPT,
-  PBL_BT_CONSUMER_TIMELINE_ACTION_MENU,
-  PBL_BT_CONSUMER_PRF,
-  PBL_BT_CONSUMER_PPS_REMOTE_DEVICE,
-  PBL_BT_CONSUMER_UNIT_TESTS, // For unit testing
-  PBL_BT_CONSUMER_NUM,
-};
-
+/** @brief Connection response time. */
 enum pbl_bt_response_time_state {
-  PBL_BT_RESPONSE_TIME_INVALID = -1,
-  PBL_BT_RESPONSE_TIME_MAX = 0, // lowest throughput, most friendly power profile
-  PBL_BT_RESPONSE_TIME_MIDDLE,
-  PBL_BT_RESPONSE_TIME_MIN, // highest throughput, least friendly power profile
+  /** Slowest response, lowest throughput and power. */
+  PBL_BT_RESPONSE_TIME_MAX = 0,
+  /** Fastest response, highest throughput and power. */
+  PBL_BT_RESPONSE_TIME_MIN,
+  /** Number of response times. */
   PBL_BT_RESPONSE_TIME_NUM,
 };
 
-//! Callback to call when the requested response time has been negotiated and granted.
-typedef void (*pbl_bt_responsiveness_granted_cb_t)(void);
-
-// Longest duration we want to be in Min latency for different modules
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_AUDIO_SECS                (10)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_APP_FETCH_SECS            (5)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_APP_MESSAGE_SECS          (10)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_CD_SECS                   (10)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_PROTOCOL_RECV_SECS        (60)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_PUT_BYTES_SECS            (60)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_SCREENSHOT_SECS           (5)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_TIMELINE_ACTION_MENU_SECS (10)
-#define PBL_BT_MIN_LATENCY_MODE_TIMEOUT_VOICE_SECS                (10)
-
-//! Connection Parameters Update Request Packet
-struct PBL_PACKED pbl_bt_conn_params_update_req { // PBL_PACKED since this struct is serialized
-  uint16_t interval_min_1_25ms;
-  uint16_t interval_max_1_25ms;
-  uint16_t slave_latency_events;
-  uint16_t supervision_timeout_10ms;
+/**
+ * @brief A request for a response time.
+ *
+ * Whoever asks owns one, zero-initialized, that lives for as long as it asks. Its fields are
+ * private.
+ */
+struct pbl_bt_responsiveness_req {
+  /** @cond INTERNAL_HIDDEN */
+  struct pbl_bt_responsiveness_req *next;
+  uint64_t until;
+  uint16_t conn_handle;
+  uint8_t state;
+  bool active;
+  /** @endcond */
 };
 
-bool pbl_bt_le_connection_parameter_update(const struct pbl_bt_device_internal *addr,
-                                           const struct pbl_bt_conn_params_update_req *req);
+/** @brief Period of a request that lasts until it is taken back. */
+#define PBL_BT_RESPONSE_TIME_FOREVER UINT16_MAX
+
+/**
+ * @brief Ask for a response time on a connection, replacing what the request asked for before.
+ *
+ * Asking for @ref PBL_BT_RESPONSE_TIME_MAX takes the request back, two seconds later so that
+ * consecutive operations do not go back and forth. A period of zero ends the request at once.
+ *
+ * @param conn_handle The connection. Nothing happens if there is none.
+ * @param req The request of who asks.
+ * @param state The response time.
+ * @param max_period_secs How long for, or @ref PBL_BT_RESPONSE_TIME_FOREVER. Not used when taking
+ * the request back.
+ */
+void pbl_bt_responsiveness_request(uint16_t conn_handle, struct pbl_bt_responsiveness_req *req,
+                                   enum pbl_bt_response_time_state state, uint16_t max_period_secs);
+
+/**
+ * @brief Get the response time asked for on a connection.
+ *
+ * @param conn_handle The connection.
+ * @return The fastest response time asked for, @ref PBL_BT_RESPONSE_TIME_MAX if none is.
+ */
+enum pbl_bt_response_time_state pbl_bt_responsiveness_get(uint16_t conn_handle);
+
+/** @} */

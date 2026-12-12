@@ -5,11 +5,16 @@ PebbleOS is the operating system running on Pebble smartwatches.
 ## Organization
 
 - `docs`: project documentation
-- `resources`: firmware resources (icons, fonts, etc.)
-- `sdk`: application SDK generation files
-- `src`: firmware source
+- `drivers`: hardware drivers
+- `pebble`: the Pebble application, the watch firmware built on PebbleOS
+- `pebble/resources`: firmware resources (icons, fonts, etc.)
+- `pebble/sdk`: application SDK generation files
+- `pebble/tools`: tools and generators of the Pebble application: resources,
+  app SDK, bundles
+- `pebble/tests`: unit and integration tests of the Pebble application
+- `samples`: other applications built on PebbleOS, e.g. `hello_world`
 - `subsys`: OS subsystems, e.g. logging
-- `tests`: tests
+- `tests`: OS tests, by kind: `unit`, `integration`, `conformance`, `fuzz`
 - `third_party`: third-party code in git submodules, also includes glue code
 - `tools`: a variety of tools or scripts used in multiple areas, from build
   system, tests, etc.
@@ -17,20 +22,23 @@ PebbleOS is the operating system running on Pebble smartwatches.
   console, etc.
 - `tools/libs/pbl-cli`: the `pbl` developer CLI
 - `tools/cmake`: generators the CMake builds shell out to
-- `sdk/waftools`: waf plugins bundled into the SDK app developers build with
+- `pebble/sdk/waftools`: waf plugins bundled into the SDK app developers build with
 
 ## Documentation
 
 Contributor documentation lives in `docs/` (published at
-https://pebbleos-core.readthedocs.io). Prefer pointing to or extending those
-pages over duplicating knowledge here: `docs/development/contributing.md`
-(DCO, commit and AI-usage rules), `docs/development/pbl.md` (the `pbl`
-CLI, and how to extend it), `docs/development/sdk_export.md` (SDK export
-machinery), `docs/development/qemu.md` (emulator workflow).
+https://pebbleos.readthedocs.io). Prefer pointing to or extending those
+pages over duplicating knowledge here: `docs/community/contributing.md`
+(DCO, commit and AI-usage rules), `docs/pbl/` (the `pbl`
+CLI, one page per command, and `extending.md` for how to extend it),
+`docs/sdk/exporting.md` (SDK export machinery),
+`docs/development/emulation/emulator.md` (emulator workflow),
+`docs/development/tests/integration.md` (pytest suite on QEMU and devices).
 
 ## Code style
 
-- clang-format for C code
+- clang-format for C code, the version pinned in `requirements.txt`; other
+  versions format some lines differently and fail CI
 - ruff for Python code
 - Keep code comments short and concise. Extended descriptions can be kept in
   the Git commit message.
@@ -52,11 +60,24 @@ machinery), `docs/development/qemu.md` (emulator workflow).
 
   - Board names can be obtained from `pbl configure --help`
   - `-DCONFIG_RELEASE=y` enables release mode
-  - `-DCONFIG_MFG=y` enables manufacturing mode
-  - `--variant=normal|prf` selects build variant (default: normal)
+  - `--variant=normal|prf|mfg` selects build variant (default: normal)
 
 - Build firmware: `pbl build`
 - Run tests: `pbl test`
+
+## Hardware on this host
+
+- `pbl lab --json` lists the watches, power supplies and dongles wired to
+  this host (from its lab file), whether their ports are there, which one
+  runs the build, and which session holds each port. Check it instead of
+  guessing serial ports; device commands take their ports from it.
+- `pbl power on` powers the build's watch from its lab supply and keeps it
+  powered in the background until `pbl power off`; meanwhile
+  `pbl power measure --json`, or `start`/`stop` around other work, measure
+  its current. Power it off when done: it blocks itest on that watch. See
+  `docs/pbl/power.md`.
+- A port held by another session is in use: wait, with `--wait [SECONDS]` on
+  the command, or ask, never kill the holder. See `docs/pbl/lab.md`.
 
 ## Submodules in agent workspaces
 
@@ -79,7 +100,7 @@ from another workspace because that breaks workspace isolation.
 Exposing a function to third-party apps requires three coordinated changes
 (applib wrapper + syscall, `exported_symbols.json` registration, SDK
 revision bump) — the firmware build alone won't surface it to apps. Follow
-`docs/development/sdk_export.md` whenever an `applib/` function should
+`docs/sdk/exporting.md` whenever an `applib/` function should
 become callable from user apps.
 
 ## Git rules
@@ -87,11 +108,13 @@ become callable from user apps.
 Main rules:
 
 - Commit using `-s` git option, so commits have `Signed-Off-By`
-- Always indicate commit is co-authored by the current AI model
+- Always add an `Assisted-by: LLM` trailer; never name the model, tool or vendor
+  (no `Co-Authored-By` lines)
 - Commit in small chunks, trying to preserve bisectability
 - Commit format is `area: short description`, with longer description in the
   body if necessary
 - Run `gitlint` on every commit to verify rules are followed
+- Follow the pull request and AI rules in `docs/community/contributing.md`
 
 Others:
 

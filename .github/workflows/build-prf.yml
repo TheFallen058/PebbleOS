@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main, '*-branch']
   workflow_call:
+    inputs:
+      sbom:
+        description: Also generate the software bill of materials
+        type: boolean
+        default: false
 
 jobs:
   changes-prf:
@@ -24,15 +29,21 @@ jobs:
               - '.github/actions/**'
               - '.github/workflows/build-prf.yml'
               - 'boards/**'
-              - 'platform/**'
-              - 'resources/**'
-              - 'soc/**'
-              - 'src/**'
-              - 'tools/**'
-              - 'third_party/**'
               - 'cmake/**'
+              - 'drivers/**'
+              - 'pebble/**'
+              - 'include/**'
+              - 'kernel/**'
+              - 'lib/**'
+              - 'soc/**'
+              - 'subsys/**'
+              - 'third_party/**'
+              - 'tools/**'
               - 'CMakeLists.txt'
-              - 'Kconfig'
+              - 'Kconfig*'
+              - 'SDK_VERSION'
+              - 'pbl.yml'
+              - 'requirements.txt'
 
   build-prf:
     needs: changes-prf
@@ -40,7 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     container:
-      image: ghcr.io/coredevices/pebbleos-docker:v8
+      image: ghcr.io/coredevices/pebbleos-docker:v21
 
     strategy:
       matrix:
@@ -62,7 +73,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: true
 
       - name: Fetch tags
         run: git fetch --tags --force
@@ -71,6 +81,11 @@ jobs:
         uses: ./.github/actions/rebase
         with:
           submodules: true
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: prf-${{ matrix.board }}-${{ matrix.mode }}
 
       - name: Install Python dependencies
         run: |
@@ -89,30 +104,43 @@ jobs:
           BOARD: ${{ matrix.board }}
 
       - name: Configure
+        shell: bash
         run: |
+          VARIANT=prf
           if [ "${{ matrix.mode }}" == "mfg" ]; then
-            OPTS="-DCONFIG_MFG=y -DCONFIG_LOG_HASHED=n"
+            VARIANT=mfg
+            OPTS="-DCONFIG_LOG_HASHED=n"
           fi
 
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             OPTS="${OPTS} -DCONFIG_RELEASE=y"
           fi
 
-          pbl configure --board '${{ matrix.board }}' --variant prf $OPTS
+          pbl configure --board '${{ matrix.board }}' --variant $VARIANT $OPTS
 
       - name: Build
         run: pbl build
 
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: prf-${{ matrix.board }}-${{ matrix.mode }}
+
       - name: Bundle
         run: pbl bundle
+
+      - name: SBOM
+        if: inputs.sbom
+        run: pbl build sbom
 
       - name: Copy artifacts
         env:
           BOARD: ${{ steps.artifact_board.outputs.NAME }}
           MODE: ${{ matrix.mode }}
         run: |
-          pbz=$(ls build/recovery_${BOARD}_*.pbz)
-          version=$(basename "$pbz" | sed -E "s/^recovery_${BOARD}_//; s/\.pbz$//")
+          # MFG images link for the main area and bundle as normal firmware.
+          pbz=$(ls build/*_${BOARD}_*.pbz)
+          version=$(basename "$pbz" | sed -E "s/^(recovery|normal)_${BOARD}_//; s/(_slot[01])?\.pbz$//")
 
           mkdir artifacts
           if [ "$MODE" = "mfg" ]; then
@@ -120,12 +148,15 @@ jobs:
           else
             prefix="prf"
             cp "$pbz" artifacts/
-            cp build/pebbleos_loghash_dict.json \
+            cp build/log.dict.json \
               "artifacts/prf_${BOARD}_${version}_loghash_dict.json"
           fi
           cp build/pebbleos.hex "artifacts/${prefix}_${BOARD}_${version}.hex"
           cp build/pebbleos.bin "artifacts/${prefix}_${BOARD}_${version}.bin"
           cp build/pebbleos.elf "artifacts/${prefix}_${BOARD}_${version}.elf"
+          if [ -f build/pebbleos.cdx.json ]; then
+            cp build/pebbleos.cdx.json "artifacts/${prefix}_${BOARD}_${version}.cdx.json"
+          fi
 
       - name: Store
         uses: actions/upload-artifact@v7
@@ -139,14 +170,14 @@ jobs:
           echo "BUILD_ID=$(readelf -n build/pebbleos.elf | sed -n -e 's/^.*Build ID: //p')" >> "$GITHUB_OUTPUT"
 
       - name: Upload log hash dictionary
-        if: ${{ github.event_name == 'push' && github.repository == 'coredevices/PebbleOS' }}
+        if: ${{ matrix.mode != 'mfg' && github.event_name == 'push' && github.repository == 'coredevices/PebbleOS' }}
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.LOG_HASH_BUCKET_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.LOG_HASH_BUCKET_SECRET }}
           AWS_DEFAULT_REGION: us-east-1
         run: |
           pip install awscli
-          aws s3 cp build/pebbleos_loghash_dict.json \
+          aws s3 cp build/log.dict.json \
             "s3://${{ vars.LOG_HASH_BUCKET_NAME }}/${{ steps.build_id.outputs.BUILD_ID }}-${{ github.sha }}-prf.json" \
             --endpoint-url "${{ vars.LOG_HASH_BUCKET_ENDPOINT }}"
 

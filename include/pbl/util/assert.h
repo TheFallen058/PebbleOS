@@ -3,8 +3,16 @@
 
 #pragma once
 
-#include "pbl/kernel/compiler.h"
+#include <pbl/kernel/compiler.h>
 
+/**
+ * @defgroup util_assert Library assertions
+ * @ingroup util
+ * @brief Assertions of the utility library.
+ * @{
+ */
+
+/** @cond INTERNAL_HIDDEN */
 #ifndef __FILE_NAME__
 #ifdef __FILE_NAME_LEGACY__
 #define __FILE_NAME__ __FILE_NAME_LEGACY__
@@ -12,12 +20,31 @@
 #define __FILE_NAME__ __FILE__
 #endif
 #endif
+/** @endcond */
 
-PBL_NORETURN void util_assertion_failed(const char *filename, int line);
+/**
+ * @brief Handle a failed PBL_UTIL_ASSERT().
+ *
+ * The library provides a weak implementation that logs and exits; the firmware overrides it to
+ * crash with a core dump.
+ *
+ * @param filename Source file name.
+ * @param line Source line number.
+ */
+[[noreturn]] void util_assertion_failed(const char *filename, int line);
 
-#define UTIL_ASSERT(expr)                             \
+/**
+ * @brief Assert that an expression is true.
+ *
+ * Always enabled.
+ *
+ * @param expr Expression.
+ */
+#define PBL_UTIL_ASSERT(expr)                         \
   do {                                                \
     if (PBL_UNLIKELY(!(expr))) {                      \
       util_assertion_failed(__FILE_NAME__, __LINE__); \
     }                                                 \
   } while (0)
+
+/** @} */

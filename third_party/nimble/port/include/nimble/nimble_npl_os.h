@@ -8,28 +8,29 @@
 #ifndef _NIMBLE_NPL_OS_H_
 #define _NIMBLE_NPL_OS_H_
 
+#include "os/os_cputime.h"
 #include "pbl/kernel/irq.h"
+#include "pbl/kernel/msgq.h"
+#include "pbl/kernel/mutex.h"
 #include "pbl/kernel/sched.h"
+#include "pbl/kernel/sem.h"
+#include "pbl/kernel/thread.h"
+#include "pbl/kernel/time.h"
+#include "pbl/kernel/work.h"
+
 #include <assert.h>
 #include <stdint.h>
 #include <string.h>
 
-#include "kernel/pbl_malloc.h"
-#include "pbl/kernel/mutex.h"
-#include "pbl/drivers/rtc.h"
-#include "pbl/kernel/msgq.h"
-#include "pbl/kernel/thread.h"
-#include "pbl/kernel/sem.h"
-#include "pbl/services/new_timer/new_timer.h"
-
-#include "os/os_cputime.h"
-
 #if NRF52_SERIES
-#include <pbl/drivers/clocksource.h>
-#include "pbl/soc/nrf/sleep.h"
+#include <pbl/devicetree/devices.h>
+#include <pbl/drivers/clk.h>
+
+#include <dt-bindings/clock/nordic,nrf52832-clock.h>
 #endif
 
-#define BLE_NPL_OS_ALIGNMENT 4
+// Pool blocks hold pointers.
+#define BLE_NPL_OS_ALIGNMENT __SIZEOF_POINTER__
 
 #define BLE_NPL_TIME_FOREVER PBL_TICK_FOREVER
 
@@ -50,20 +51,7 @@ struct ble_npl_eventq {
 };
 
 struct ble_npl_callout {
-  TimerID handle;
-
-  //! whether we have made changes to this timer from ISR state and need
-  //! someone to go sync them back up on the main thread for us
-  bool update_pending;
-
-  //! if we are pending_update, there might have been some ticks between
-  //! when we asked to do work, and when it happens; set an actual target
-  //! time in ticks for newtimer, rather than deferring the number of ticks
-  //! to start counting when we actually schedule
-  RtcTicks update_target_time_ticks;
-
-  //! event to be pushed for update from ISR
-  struct ble_npl_event update_ev;
+  struct pbl_delayed_work work;
 
   struct ble_npl_eventq *evq;
   struct ble_npl_event ev;
@@ -78,7 +66,7 @@ struct ble_npl_sem {
   struct pbl_sem handle;
 };
 
-#include "npl_pebble.h"
+#include "npl_pbl.h"
 
 static inline bool ble_npl_os_started(void) {
   return pbl_kernel_is_started();
@@ -94,15 +82,15 @@ static inline void ble_npl_eventq_init(struct ble_npl_eventq *evq) {
 
 static inline struct ble_npl_event *ble_npl_eventq_get(struct ble_npl_eventq *evq,
                                                        ble_npl_time_t tmo) {
-  return npl_pebble_eventq_get(evq, tmo);
+  return npl_pbl_eventq_get(evq, tmo);
 }
 
 static inline void ble_npl_eventq_put(struct ble_npl_eventq *evq, struct ble_npl_event *ev) {
-  npl_pebble_eventq_put(evq, ev);
+  npl_pbl_eventq_put(evq, ev);
 }
 
 static inline void ble_npl_eventq_remove(struct ble_npl_eventq *evq, struct ble_npl_event *ev) {
-  npl_pebble_eventq_remove(evq, ev);
+  npl_pbl_eventq_remove(evq, ev);
 }
 
 static inline void ble_npl_event_run(struct ble_npl_event *ev) {
@@ -132,27 +120,27 @@ static inline void ble_npl_event_set_arg(struct ble_npl_event *ev, void *arg) {
 }
 
 static inline ble_npl_error_t ble_npl_mutex_init(struct ble_npl_mutex *mu) {
-  return npl_pebble_mutex_init(mu);
+  return npl_pbl_mutex_init(mu);
 }
 
 static inline ble_npl_error_t ble_npl_mutex_pend(struct ble_npl_mutex *mu, ble_npl_time_t timeout) {
-  return npl_pebble_mutex_pend(mu, timeout);
+  return npl_pbl_mutex_pend(mu, timeout);
 }
 
 static inline ble_npl_error_t ble_npl_mutex_release(struct ble_npl_mutex *mu) {
-  return npl_pebble_mutex_release(mu);
+  return npl_pbl_mutex_release(mu);
 }
 
 static inline ble_npl_error_t ble_npl_sem_init(struct ble_npl_sem *sem, uint16_t tokens) {
-  return npl_pebble_sem_init(sem, tokens);
+  return npl_pbl_sem_init(sem, tokens);
 }
 
 static inline ble_npl_error_t ble_npl_sem_pend(struct ble_npl_sem *sem, ble_npl_time_t timeout) {
-  return npl_pebble_sem_pend(sem, timeout);
+  return npl_pbl_sem_pend(sem, timeout);
 }
 
 static inline ble_npl_error_t ble_npl_sem_release(struct ble_npl_sem *sem) {
-  return npl_pebble_sem_release(sem);
+  return npl_pbl_sem_release(sem);
 }
 
 static inline uint16_t ble_npl_sem_get_count(struct ble_npl_sem *sem) {
@@ -161,29 +149,29 @@ static inline uint16_t ble_npl_sem_get_count(struct ble_npl_sem *sem) {
 
 static inline void ble_npl_callout_init(struct ble_npl_callout *co, struct ble_npl_eventq *evq,
                                         ble_npl_event_fn *ev_cb, void *ev_arg) {
-  npl_pebble_callout_init(co, evq, ev_cb, ev_arg);
+  npl_pbl_callout_init(co, evq, ev_cb, ev_arg);
 }
 
 static inline ble_npl_error_t ble_npl_callout_reset(struct ble_npl_callout *co,
                                                     ble_npl_time_t ticks) {
-  return npl_pebble_callout_reset(co, ticks);
+  return npl_pbl_callout_reset(co, ticks);
 }
 
 static inline void ble_npl_callout_stop(struct ble_npl_callout *co) {
-  npl_pebble_callout_stop(co);
+  npl_pbl_callout_stop(co);
 }
 
 static inline bool ble_npl_callout_is_active(struct ble_npl_callout *co) {
-  return npl_pebble_callout_is_active(co);
+  return npl_pbl_callout_is_active(co);
 }
 
 static inline ble_npl_time_t ble_npl_callout_get_ticks(struct ble_npl_callout *co) {
-  return npl_pebble_callout_get_ticks(co);
+  return npl_pbl_callout_get_ticks(co);
 }
 
 static inline uint32_t ble_npl_callout_remaining_ticks(struct ble_npl_callout *co,
                                                        ble_npl_time_t time) {
-  return npl_pebble_callout_remaining_ticks(co, time);
+  return npl_pbl_callout_remaining_ticks(co, time);
 }
 
 static inline void ble_npl_callout_set_arg(struct ble_npl_callout *co, void *arg) {
@@ -191,7 +179,7 @@ static inline void ble_npl_callout_set_arg(struct ble_npl_callout *co, void *arg
 }
 
 static inline ble_npl_time_t ble_npl_time_get(void) {
-  /* This downconverts from an RtcTicks (uint64_t) to a uint32_t.  This is
+  /* This downconverts from an uint64_t (uint64_t) to a uint32_t.  This is
    * safe because nothing in NimBLE uses an absolute ble_npl_time_get (i.e.,
    * it does not turn it into an absolute ble_npl_time_t), or a
    * ble_npl_time_get that is long-lived; it is always compared by
@@ -204,23 +192,23 @@ static inline ble_npl_time_t ble_npl_time_get(void) {
    * instance, ble_gap.c fails to build with any other definition of
    * ble_npl_time_t.)
    */
-  return rtc_get_ticks();
+  return pbl_uptime_ticks();
 }
 
 static inline ble_npl_error_t ble_npl_time_ms_to_ticks(uint32_t ms, ble_npl_time_t *out_ticks) {
-  return npl_pebble_time_ms_to_ticks(ms, out_ticks);
+  return npl_pbl_time_ms_to_ticks(ms, out_ticks);
 }
 
 static inline ble_npl_error_t ble_npl_time_ticks_to_ms(ble_npl_time_t ticks, uint32_t *out_ms) {
-  return npl_pebble_time_ticks_to_ms(ticks, out_ms);
+  return npl_pbl_time_ticks_to_ms(ticks, out_ms);
 }
 
 static inline ble_npl_time_t ble_npl_time_ms_to_ticks32(uint32_t ms) {
-  return ms;
+  return pbl_ms_to_ticks(ms);
 }
 
 static inline uint32_t ble_npl_time_ticks_to_ms32(ble_npl_time_t ticks) {
-  return ticks;
+  return pbl_ticks_to_ms(ticks);
 }
 
 static inline void ble_npl_time_delay(ble_npl_time_t ticks) {
@@ -243,24 +231,16 @@ static inline void ble_npl_hw_exit_critical(uint32_t ctx) {
 static inline bool ble_npl_hw_is_in_critical(void) {
   return pbl_irq_is_locked();
 }
-#define realloc kernel_realloc
-
 #if NRF52_SERIES
 
+static const struct pbl_clk ble_npl_hfclk = PBL_CLK(&pbl_clk_nrf52, NRF52_CLOCK_HFCLK);
+
 static inline void nrf52_clock_hfxo_request(void) {
-  /* Any time NimBLE wants to turn on the HFXO, we are also going to have
-   * pretty stringent wake latency requirements, so we must not do expensive
-   * and slow things like waking the NOR flash up from DPD on interrupts.
-   * So, we disable full sleep at the same time as actually enabling the
-   * HFXO.
-   */
-  soc_nrf_sleep_full_block();
-  clocksource_hfxo_request();
+  (void)pbl_clk_enable(&ble_npl_hfclk);
 }
 
 static inline void nrf52_clock_hfxo_release(void) {
-  clocksource_hfxo_release();
-  soc_nrf_sleep_full_release();
+  (void)pbl_clk_disable(&ble_npl_hfclk);
 }
 
 #endif

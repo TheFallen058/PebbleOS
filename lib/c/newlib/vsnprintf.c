@@ -113,13 +113,13 @@
  *  2.5 printf(3S) man page.
  */
 
-#include <stdarg.h>
-#include <string.h>
-#include <stdint.h>
-#include <limits.h>
-#include <stddef.h>
 #include <ctype.h>
+#include <limits.h>
+#include <stdarg.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
 
 // Not using 64-bit division for Dialog Bluetooth. This saves *gobs* of memory.
 #ifdef ARCH_NO_NATIVE_LONG_DIVIDE
@@ -191,7 +191,7 @@
 #endif
 
 #ifndef ISDIGIT
-#define ISDIGIT(ch) isdigit(ch)
+#define ISDIGIT(ch) isdigit((unsigned char)(ch))
 #endif
 
 #define OUTCHAR(str, len, size, ch) \
@@ -265,7 +265,7 @@ static void fmtint(char *str, size_t *len, size_t size, INTMAX_T value, int base
   if (flags & PRINT_F_UNSIGNED) {
     uvalue = value;
   } else {
-    uvalue = (value >= 0) ? value : -value;
+    uvalue = (value >= 0) ? (UINTMAX_T)value : -(UINTMAX_T)value;
     if (value < 0) {
       sign = '-';
     } else if (flags & PRINT_F_PLUS) { /* Do a sign. */
@@ -301,6 +301,11 @@ static void fmtint(char *str, size_t *len, size_t size, INTMAX_T value, int base
         }
         break;
     }
+  }
+
+  // A zero with a zero precision prints no digits, but still pads to the width.
+  if (uvalue == 0 && precision == 0) {
+    pos = 0;
   }
 
   zpadlen = precision - pos;
@@ -341,10 +346,6 @@ static void fmtint(char *str, size_t *len, size_t size, INTMAX_T value, int base
   while (zpadlen > 0) { /* Leading zeros. */
     OUTCHAR(str, *len, size, '0');
     zpadlen--;
-  }
-  // amarshall: Support zero precision
-  if (uvalue == 0 && precision == 0) {
-    pos = 0;
   }
   while (pos > 0) { /* The actual digits. */
     pos--;
@@ -486,7 +487,7 @@ int vsnprintf(char *str, size_t size, const char *format, va_list args) {
            * (7.19.6.1, 5)
            */
           precision = 0;
-          while (isdigit(ch = *format++)) {
+          while (ISDIGIT(ch = *format++)) {
           }
           state = PRINT_S_MOD;
         } else {

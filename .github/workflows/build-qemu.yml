@@ -23,17 +23,25 @@ jobs:
             src:
               - '.github/actions/**'
               - '.github/workflows/build-qemu.yml'
-              - 'platform/**'
-              - 'resources/**'
-              - 'sdk/**'
-              - 'soc/**'
-              - 'src/**'
-              - 'stored_apps/**'
-              - 'tools/**'
-              - 'third_party/**'
+              - 'apps/**'
+              - 'boards/**'
               - 'cmake/**'
+              - 'drivers/**'
+              - 'pebble/**'
+              - 'include/**'
+              - 'kernel/**'
+              - 'lib/**'
+              - 'samples/third_party/nimble/hfp_hf/**'
+              - 'soc/**'
+              - 'subsys/**'
+              - 'tests/integration/**'
+              - 'third_party/**'
+              - 'tools/**'
               - 'CMakeLists.txt'
-              - 'Kconfig'
+              - 'Kconfig*'
+              - 'SDK_VERSION'
+              - 'pbl.yml'
+              - 'requirements.txt'
 
   build-qemu:
     needs: changes-qemu
@@ -41,29 +49,27 @@ jobs:
     runs-on: ubuntu-24.04
 
     container:
-      image: ghcr.io/coredevices/pebbleos-docker:v8
+      image: ghcr.io/coredevices/pebbleos-docker:v21
 
     strategy:
       matrix:
-        board: ["qemu_flint", "qemu_emery", "qemu_gabbro"]
-        build: ["normal", "prf-itest"]
+        platform: [flint, emery, gabbro]
         include:
-          - build: normal
-            variant: normal
-          - build: prf-itest
-            variant: prf
-            suffix: -prf-itest
-            options: -DCONFIG_BT_HCI_UART=y
+          - platform: flint
+            board: qemu_pebble/m4
+          - platform: emery
+            board: qemu_pebble/m33
+          - platform: gabbro
+            board: qemu_pebble/m33
 
     steps:
       - name: Mark Github workspace as safe
-        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}" 
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
 
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: true
 
       - name: Fetch tags
         run: git fetch --tags --force
@@ -73,39 +79,168 @@ jobs:
         with:
           submodules: true
 
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: qemu-${{ matrix.platform }}-normal
+
       - name: Install Python dependencies
         run: |
           pip install -U pip
           pip install -r requirements.txt
 
-      - name: Get npm cache directory
-        id: npm-cache-dir
-        shell: bash
-        run: echo "dir=$(npm config get cache)" >> ${GITHUB_OUTPUT}
-
       - name: Configure
-        run: pbl configure --board ${{ matrix.board }} --variant ${{ matrix.variant }} ${{ matrix.options }}
+        shell: bash
+        run: |
+          platform=$(tr a-z A-Z <<< "${{ matrix.platform }}")
+          pbl configure --board ${{ matrix.board }} -DCONFIG_PLATFORM_${platform}=y
 
       - name: Build
-        run: pbl build qemu_image_micro qemu_image_spi
+        run: pbl build qemu_image_micro qemu_image_spi bundle
+
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: qemu-${{ matrix.platform }}-normal
 
       - name: Copy artifacts
         run: |
           version=$(git describe)
           mkdir artifacts
-          cp build/qemu_micro_flash.bin "artifacts/${{ matrix.board }}${{ matrix.suffix }}_${version}_micro_flash.bin"
-          cp build/qemu_spi_flash.bin "artifacts/${{ matrix.board }}${{ matrix.suffix }}_${version}_spi_flash.bin"
+          cp build/qemu_micro_flash.bin "artifacts/qemu_${{ matrix.platform }}_${version}_micro_flash.bin"
+          cp build/qemu_spi_flash.bin "artifacts/qemu_${{ matrix.platform }}_${version}_spi_flash.bin"
 
       - name: Store
         uses: actions/upload-artifact@v7
         with:
-          name: firmware-${{ matrix.board }}${{ matrix.suffix }}-qemu
+          name: firmware-qemu_${{ matrix.platform }}-qemu
           path: artifacts
 
+  # Each test job builds the firmware it runs, so it starts as soon as the
+  # changes are known instead of waiting on every build.
+  integration-tests:
+    needs: changes-qemu
+    if: needs.changes-qemu.outputs.should-build == 'true'
+    runs-on: ubuntu-24.04
+
+    container:
+      image: ghcr.io/coredevices/pebbleos-docker:v21
+
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [flint, emery, gabbro]
+        build: ["normal-itest", "prf-itest"]
+        include:
+          - platform: flint
+            board: qemu_pebble/m4
+          - platform: emery
+            board: qemu_pebble/m33
+          - platform: gabbro
+            board: qemu_pebble/m33
+          - build: normal-itest
+            variant: normal
+            suffix: -normal-itest
+            targets: qemu_image_micro qemu_image_spi bundle
+            options: --bt-hci virtual --integration
+          - build: prf-itest
+            variant: prf
+            suffix: -prf-itest
+            targets: qemu_image_micro qemu_image_spi bundle
+            options: --bt-hci virtual --integration --main-build "$GITHUB_WORKSPACE/build-main"
+          # The tests of an application that is not the firmware
+          - platform: emery
+            board: qemu_pebble/m33
+            build: hfp-hf-itest
+            variant: normal
+            suffix: -hfp-hf-itest
+            app: samples/third_party/nimble/hfp_hf
+            targets: qemu_image_micro qemu_image_spi
+            options: --bt-hci virtual --integration
+
+    steps:
+      - name: Mark Github workspace as safe
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - name: Rebase onto target branch
+        uses: ./.github/actions/rebase
+        with:
+          submodules: true
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: qemu-${{ matrix.platform }}-${{ matrix.build }}
+
+      - name: Install dependencies
+        run: |
+          # QEMU links SDL even when run headless.
+          apt-get update
+          apt-get install -y --no-install-recommends libsdl2-2.0-0
+          pip install -U pip
+          pip install -r requirements.txt
+
+      # The PRF tests install the normal firmware bundle.
+      - name: Build the normal firmware
+        if: matrix.build == 'prf-itest'
+        shell: bash
+        run: |
+          platform=$(tr a-z A-Z <<< "${{ matrix.platform }}")
+          pbl -b build-main configure --board ${{ matrix.board }} -DCONFIG_PLATFORM_${platform}=y
+          pbl -b build-main build qemu_image_micro qemu_image_spi bundle
+
+      - name: Build
+        shell: bash
+        run: |
+          config="-DCONFIG_NIMBLE_HCI_UART=y"
+          if [ -z "${{ matrix.app }}" ]; then
+            platform=$(tr a-z A-Z <<< "${{ matrix.platform }}")
+            config="$config -DCONFIG_PLATFORM_${platform}=y"
+          fi
+          pbl configure --board ${{ matrix.board }} --variant ${{ matrix.variant }} \
+            $config ${{ matrix.app }}
+          pbl build ${{ matrix.targets }}
+
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: qemu-${{ matrix.platform }}-${{ matrix.build }}
+
+      - name: Integration tests
+        run: pbl itest --no-build -n 4 ${{ matrix.options }}
+
+      - name: Publish integration test report
+        uses: mikepenz/action-junit-report@v6
+        if: (!cancelled())
+        with:
+          report_paths: build/itest/junit.xml
+          check_name: Integration tests (qemu_${{ matrix.platform }}${{ matrix.suffix }})
+          annotate_only: true
+          detailed_summary: true
+
+      - name: Store integration test results
+        uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: itest-results-qemu_${{ matrix.platform }}${{ matrix.suffix }}
+          path: build/itest
+
   build-qemu-status:
-    needs: [changes-qemu, build-qemu]
+    needs: [changes-qemu, build-qemu, integration-tests]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - if: needs.build-qemu.result == 'failure' || needs.build-qemu.result == 'cancelled'
+      - if: >-
+          needs.build-qemu.result == 'failure' ||
+          needs.build-qemu.result == 'cancelled' ||
+          needs.integration-tests.result == 'failure' ||
+          needs.integration-tests.result == 'cancelled'
         run: exit 1

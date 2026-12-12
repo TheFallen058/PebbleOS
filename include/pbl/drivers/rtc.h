@@ -1,117 +1,102 @@
-/* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once
 
-#include <stdbool.h>
-#include <stdint.h>
+#include <time.h>
 
-#include "util/time/time.h"
+#include <pbl/device.h>
 
-typedef uint64_t RtcTicks;
+/**
+ * @defgroup drivers_rtc RTC
+ * @ingroup drivers
+ * @brief Real-time clock class: hardware that keeps the wall clock across resets.
+ *
+ * An RTC is a struct pbl_rtc device that counts UTC time in seconds on its own, through resets
+ * and, with a backup supply, power loss. The kernel keeps the running wall clock
+ * (pbl_realtime()); the clock service sets it from the board's RTC at boot and writes it back
+ * when the time changes and periodically.
+ *
+ * @code{.c}
+ * time_t t;
+ *
+ * if (pbl_rtc_get_time(RTC, &t) == 0) {
+ *   pbl_realtime_set(t);
+ * }
+ * @endcode
+ *
+ * An RTC with an alarm calls back at a given time, from its interrupt, and an armed alarm wakes the
+ * system from power-off, which then boots as from any other wakeup:
+ *
+ * @code{.c}
+ * ret = pbl_rtc_set_alarm(RTC, t + 60, prv_alarm, nullptr);
+ * @endcode
+ * @{
+ */
 
-#if defined(CONFIG_QEMU)
-// QEMU RTC provides a 1000Hz tick counter.
-#define RTC_TICKS_HZ (1000u)
-#elif defined(CONFIG_SOC_SF32LB52)
-// SF32lb52 lptim using RC10K.
-#define RTC_TICKS_HZ (1000u)
-#else
-#define RTC_TICKS_HZ (1024u)
-#endif
+struct pbl_rtc;
 
-//! Initialize the RTC driver at startup. Note that this runs very early in the startup process
-//! and very few other systems will be running when this is called.
-void rtc_init(void);
+/**
+ * @brief Alarm callback, from interrupt context.
+ *
+ * @param rtc RTC.
+ * @param user_data Data given to pbl_rtc_set_alarm().
+ */
+typedef void (*pbl_rtc_alarm_callback_t)(const struct pbl_rtc *rtc, void *user_data);
 
-//! Calibrate the RTC driver using the given crystal frequency (in mHz).
-//! This is a separate step because rtc_init needs to run incredibly early in the startup process
-//! and the manufacturing registry won't be initialized yet.
-void rtc_calibrate_frequency(uint32_t frequency);
+/** @brief The board's RTC. */
+extern const struct pbl_rtc *const RTC;
 
-//! Initialize any timers the RTC driver may need. This is a separate step than rtc_init because
-//! rtc_init needs to run incredibly early in the startup process and at that time the timer
-//! system won't be initialized yet.
-void rtc_init_timers(void);
+/**
+ * @brief Bring up an RTC, for a user that runs before the devices are initialized.
+ *
+ * @param rtc RTC.
+ * @return 0 or a negative errno.
+ */
+int pbl_rtc_init(const struct pbl_rtc *rtc);
 
-// RTC time
-///////////////////////////////////////////////////////////////////////////////
+/**
+ * @brief Read the time.
+ *
+ * @param rtc RTC.
+ * @param[out] t UTC time in seconds since the epoch.
+ * @return 0, -ENODEV if the RTC is not ready, or a negative errno.
+ */
+int pbl_rtc_get_time(const struct pbl_rtc *rtc, time_t *t);
 
-//! We only support keeping time in the range of the year 2000 to the year 2037. Call this
-//! function to adjust a given time into this range by simply clamping the year value back
-//! into range without adjusting any of the other fields.
-//! @return True if a change had to be made
-bool rtc_sanitize_struct_tm(struct tm *t);
-//! Wrapper for rtc_sanitize_struct_tmtime
-bool rtc_sanitize_time_t(time_t *t);
+/**
+ * @brief Set the time.
+ *
+ * @param rtc RTC.
+ * @param t UTC time in seconds since the epoch.
+ * @return 0, -ENODEV if the RTC is not ready, -EINVAL if the RTC cannot hold @p t, or a negative
+ *         errno.
+ */
+int pbl_rtc_set_time(const struct pbl_rtc *rtc, time_t t);
 
-//! Updates the current time.
-//! We only support times with years between 2000 and 2037. Attempting to set times outside of this
-//! range will result in an assert being tripped.
-void rtc_set_time(time_t time);
-time_t rtc_get_time(void);
+/**
+ * @brief Arm the alarm, replacing an armed one.
+ *
+ * The alarm fires once, calling @p cb, and wakes the system if it is powered off by then. Setting
+ * the time leaves an armed alarm at the time it was armed for.
+ *
+ * @param rtc RTC.
+ * @param t UTC time in seconds since the epoch, after the current time.
+ * @param cb Callback, or @c nullptr to only wake the system.
+ * @param user_data Data passed to @p cb.
+ * @return 0, -ENODEV if the RTC is not ready, -ENOTSUP if it has no alarm, -EINVAL if @p t is
+ *         not after the current time, -ERANGE if it is too far for the alarm, or a negative
+ *         errno.
+ */
+int pbl_rtc_set_alarm(const struct pbl_rtc *rtc, time_t t, pbl_rtc_alarm_callback_t cb,
+                      void *user_data);
 
-// Wrappers for the above functions that take struct tm instead of time_t
-void rtc_set_time_tm(struct tm *time_tm);
-void rtc_get_time_tm(struct tm *time_tm);
+/**
+ * @brief Disarm the alarm.
+ *
+ * @param rtc RTC.
+ * @return 0, -ENODEV if the RTC is not ready, -ENOTSUP if it has no alarm, or a negative errno.
+ */
+int pbl_rtc_cancel_alarm(const struct pbl_rtc *rtc);
 
-// FIXME: PBL-41066 this should just return a uint64_t
-//! @param[out] out_seconds The current time in seconds.
-//! @param[out] out_ms Millisecond portion of the current second.
-void rtc_get_time_ms(time_t *out_seconds, uint16_t *out_ms);
-
-//! Saves the timezone_info to RTC registers
-void rtc_set_timezone(TimezoneInfo *tzinfo);
-
-//! Returns timezone_info from RTC registers
-void rtc_get_timezone(TimezoneInfo *tzinfo);
-
-//! Returns timezone region id from RTC registers
-uint16_t rtc_get_timezone_id(void);
-
-//! Returns if the system has timezone set, RTC in UTC mode
-bool rtc_is_timezone_set(void);
-
-#define TIME_STRING_BUFFER_SIZE 26
-
-//! @param buffer Buffer used to write the string into. Must be at least TIME_STRING_BUFFER_SIZE
-const char *rtc_get_time_string(char *buffer);
-
-// RTC ticks
-///////////////////////////////////////////////////////////////////////////////
-
-//! @return Absolute number of ticks since system start.
-RtcTicks rtc_get_ticks(void);
-
-// RTC Alarm
-///////////////////////////////////////////////////////////////////////////////
-
-//! Initializes the RTC alarm functionality. We use this for waking us out of stop mode.
-void rtc_alarm_init(void);
-
-//! Set the alarm to go off num_ticks from now.
-void rtc_alarm_set(RtcTicks num_ticks);
-
-//! Clear the timezone registers (as part of factory reset)
-void rtc_timezone_clear(void);
-
-//! @return the number of ticks that have elapsed since rtc_alarm_set was last called.
-RtcTicks rtc_alarm_get_elapsed_ticks(void);
-
-//! @return True if the RTC alarm functionality has been initialized. This can be used to prevent
-//!     us from going into stop mode before we're ready to wake up from it.
-bool rtc_alarm_is_initialized(void);
-
-// Utility Functions
-///////////////////////////////////////////////////////////////////////////////
-
-//! @param buffer Buffer used to write the string into. Must be at least TIME_STRING_BUFFER_SIZE
-//! @param t The time to convert.
-const char *time_t_to_string(char *buffer, time_t t);
-
-#ifdef CONFIG_SOC_NRF52
-void rtc_irq_handler(void);
-void rtc_enable_synthetic_systick(void);
-void rtc_systick_pause(void);
-void rtc_systick_resume(void);
-#endif
+/** @} */

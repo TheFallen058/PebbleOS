@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig CRC_HW
+    bool "Hardware CRC units"
+    depends on CRC
+    help
+      CRC unit class (pbl/drivers/crc.h) and its drivers, which the CRC
+      subsystem uses instead of computing in software.
+
+if CRC_HW
+
+module = DRIVER_CRC
+module-str = CRC
+source "subsys/logging/Kconfig.template.log_level"
+
+rsource "Kconfig.pac55xx"
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.stm32"
+
+config CRC_SHELL
+    bool "Shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && CRC_HW_ACCEL
+    help
+      The crc shell command, to check the CRC unit against the software
+      implementation and time both.
+
+endif # CRC_HW

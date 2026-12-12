@@ -23,25 +23,26 @@ jobs:
               - '.github/actions/**'
               - '.github/workflows/test.yml'
               - 'cmake/**'
+              - 'drivers/**'
+              - 'pebble/**'
               - 'include/**'
+              - 'kernel/**'
               - 'lib/**'
-              - 'platform/**'
-              - 'resources/**'
-              - 'sdk/**'
               - 'soc/**'
-              - 'src/**'
-              - 'stored_apps/**'
               - 'subsys/**'
               - 'tests/**'
               - 'third_party/**'
               - 'tools/**'
+              - 'SDK_VERSION'
+              - 'pbl.yml'
+              - 'requirements.txt'
 
   build-test:
     needs: changes-test
     if: needs.changes-test.outputs.should-test == 'true'
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/coredevices/pebbleos-docker:v8
+      image: ghcr.io/coredevices/pebbleos-docker:v21
     steps:
       - name: Mark Github workspace as safe
         run: git config --system --add safe.directory "${GITHUB_WORKSPACE}" 
@@ -50,22 +51,70 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: true
 
       - name: Rebase onto target branch
         uses: ./.github/actions/rebase
         with:
           submodules: true
 
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: test
+          # The sanitizer and coverage objects of every test outgrow the
+          # default.
+          max-size: 2G
+
       - name: Install Python dependencies
         run: |
           pip install -U pip
           pip install -r requirements.txt
 
+      # How long each test took last time, so that ctest starts the slowest
+      # ones first instead of finishing on one of them.
+      - name: Restore the test timings
+        uses: actions/cache/restore@v6
+        with:
+          path: build-test/Testing/Temporary/CTestCostData.txt
+          key: ctest-cost-${{ github.sha }}
+          restore-keys: ctest-cost-
+
       - name: Run tests
         # ctest runs the whole suite before reporting, so one failure does
         # not hide the rest. The job still fails if anything failed.
-        run: pbl test
+        run: pbl test --coverage
+
+      - name: Show the coverage summary
+        if: (!cancelled()) && hashFiles('build-test/coverage.md') != ''
+        run: cat build-test/coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Store the coverage report
+        uses: actions/upload-artifact@v7
+        if: (!cancelled())
+        with:
+          name: unit-test-coverage
+          path: |
+            build-test/lcov-html/
+            build-test/lcov.info
+          if-no-files-found: ignore
+
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: test
+
+      - name: Save the test timings
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: build-test/Testing/Temporary/CTestCostData.txt
+          key: ctest-cost-${{ github.sha }}
+
+      - name: Run console host tests
+        run: python -m pytest tools/libs/pbl-console/tests
+
+      - name: Run pbl host tests
+        run: python -m pytest tools/libs/pbl-cli/tests
 
       - name: Publish Test Report
         uses: mikepenz/action-junit-report@v6

@@ -1,0 +1,14 @@
+pending:hw-validation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - drivers/**
+          - kernel/**
+          - soc/**
+          - subsys/bluetooth/**
+          - third_party/hal_nordic/**
+          - third_party/nimble/**
+
+pending:sdk-review:
+  - changed-files:
+      - any-glob-to-any-file:
+          - pebble/tools/generate_native_sdk/exported_symbols.json

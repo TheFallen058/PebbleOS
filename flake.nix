@@ -2,28 +2,36 @@
   description = "Development environment for PebbleOS";
 
   inputs = {
-    nixpkgs.url = "github:nixos/nixpkgs/nixos-25.11";
+    nixpkgs.url = "github:nixos/nixpkgs/nixos-26.05";
   };
 
   outputs =
     { self, nixpkgs }:
     let
-      sdkVersion = "0.1.10";
+      sdkVersion = "0.1.19";
       sdkBundles = {
         aarch64-darwin = {
           osArch = "darwin-aarch64";
-          sha256 = "f2c8c60a19fdc90c5c588fd9c8a15bbd9f405e7fa949e83a77122aff69f0c057";
+          sha256 = "b0408e07c8e1a60193f6a32cc2863c6a529b155d1ea098d14b263d412ec5fa4a";
         };
         aarch64-linux = {
           osArch = "linux-aarch64";
-          sha256 = "7b61cb3a5ba8c350f059a38c2742f4dc5120e3452a5fd8943e2606b8564f121b";
+          sha256 = "5bdaa595e2c7d60b0ff5ce76e5665213864db71295c650a15fd77ea54b7f6320";
         };
         x86_64-linux = {
           osArch = "linux-x86_64";
-          sha256 = "14260c23b6ba5443dabf4c31ec2a2a88822fa222b85b3ad7413bab990b0ffc4f";
+          sha256 = "c07a011e9646a96e63d7341aabec9442dbed1e24cb3e9feabd3ecbad0fc130c1";
         };
       };
       forSupportedSystems = nixpkgs.lib.genAttrs (builtins.attrNames sdkBundles);
+      requirementsHash = builtins.hashString "sha256" (
+        builtins.concatStringsSep "\n" (map builtins.readFile [
+          ./requirements.txt
+          ./tools/libs/pbl-cli/pyproject.toml
+          ./tools/libs/pbl-console/pyproject.toml
+          ./tools/libs/pebble-loghash/pyproject.toml
+        ])
+      );
     in
     {
       devShells = forSupportedSystems (
@@ -43,9 +51,8 @@
               pkgs.autoPatchelfHook
             ];
             buildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux (with pkgs; [
-              # arm-none-eabi host binaries (matches nixpkgs gcc-arm-embedded)
+              # toolchain host binaries
               ncurses6
-              ncurses5 # aarch64-linux toolchain gdb links ABI-5 ncurses/tinfo
               libxcrypt-legacy
               xz
               zstd
@@ -69,12 +76,9 @@
             installPhase = ''
               runHook preInstall
               bash install.sh --prefix "$out" --defaults --force
-              # gdb-py variants need a Python 3.8 not packaged in nixpkgs.
-              rm -f "$out"/arm-none-eabi/bin/arm-none-eabi-gdb-py \
-                    "$out"/arm-none-eabi/bin/arm-none-eabi-gdb-add-index-py
               # Surface every SDK binary under $out/bin so PATH inclusion picks them up.
               mkdir -p "$out/bin"
-              for d in arm-none-eabi/bin qemu/bin sftool; do
+              for d in arm-pebbleos-eabi/bin riscv64-pebbleos-elf/bin qemu/bin sftool; do
                 [ -d "$out/$d" ] || continue
                 for f in "$out/$d"/*; do
                   [ -f "$f" ] && [ -x "$f" ] && ln -sf "$f" "$out/bin/$(basename "$f")"
@@ -86,13 +90,14 @@
         in
         {
           default = pkgs.mkShellNoCC {
+            PEBBLEOS_SDK_ROOT = "${pebbleos-sdk}";
             hardeningDisable = [ "fortify" ]; # the firmware is built unoptimized
-            nativeBuildInputs = with pkgs; [
-              pkg-config
-            ];
-            buildInputs = with pkgs; [
+            packages = with pkgs; [
               pebbleos-sdk
+              ccache
               cmake
+              dash
+              dtc
               gettext
               git
               librsvg
@@ -102,61 +107,42 @@
               python313
               meson
               ninja
+              pkg-config
+              # Applications in Rust; rustup installs rust-toolchain.toml.
+              rust-bindgen
+              rustup
+              uv
+              # Host compiler for Moddable and tests; x86 Linux tests need multilib.
+              (if stdenv.isLinux && stdenv.hostPlatform.isx86_64 then clang_multi else clang)
             ] ++ lib.optionals stdenv.isLinux [
-              # multilib clang (i686 sysroot for -m32 test builds) is x86-only
-              (if stdenv.hostPlatform.isx86_64 then clang_multi else clang)
               gcc
+            ];
+            buildInputs = with pkgs; [
+              # Native board window
+              SDL2
+            ] ++ lib.optionals stdenv.isDarwin [
+              apple-sdk
+            ] ++ lib.optionals stdenv.isLinux [
               # Required for Moddable build
-              dash
               glib
               gtk3
             ];
             shellHook = ''
-            # Ensure that apple command line tools are installed on macOS
-            ${pkgs.lib.optionalString pkgs.stdenv.isDarwin ''
-                # Verify Apple Command Line Tools are installed
-                if ! /usr/bin/xcrun --find clang &> /dev/null; then
-                  echo "❌ Error: Apple Command Line Tools not found!"
-                  echo "   Please install with: xcode-select --install"
-                  exit 1
-                fi
-                echo "✓ Apple CLT found: $(/usr/bin/clang --version | head -1)"
+              # Moddable's launcher recipes need echo to expand backslash escapes.
+              export MAKEFLAGS="''${MAKEFLAGS:+$MAKEFLAGS }SHELL=${pkgs.dash}/bin/dash"
 
-                # Moddable's mac/tools.mk generates launcher scripts via
-                # `echo '...\n...'` and depends on `\n` being expanded. macOS
-                # /bin/sh (bash 3.2, XSI-compliant in POSIX mode) does this,
-                # but Nix's bash 5.x — picked up as `sh` via PATH — does not,
-                # producing scripts with a malformed shebang. Pin make's SHELL
-                # to /bin/sh so the recipe runs under the expected shell.
-                export MAKEFLAGS="SHELL=/bin/sh"
-              ''}
-              # Disable pyenv to avoid conflicts
-              export PYENV_VERSION=system
-              unset PYENV_ROOT
-
-              # Prepare the python venv
               export VENV_DIR=".venv"
-              if [ ! -d "$VENV_DIR" ]; then
-                echo "Creating virtual environment..."
-                python -m venv "$VENV_DIR"
+              if [ ! -f "$VENV_DIR/pyvenv.cfg" ]; then
+                uv venv --python ${pkgs.python313.interpreter} "$VENV_DIR" || exit 1
               fi
-              source "$VENV_DIR/bin/activate"
+              source "$VENV_DIR/bin/activate" || exit 1
 
-              # Refresh existing environments when project dependencies change.
-              if [ -f "requirements.txt" ]; then
-                requirements_hash=$(${pkgs.coreutils}/bin/sha256sum requirements.txt)
-                requirements_stamp="$VENV_DIR/.requirements.sha256"
-                if [ "$requirements_hash" != "$(cat "$requirements_stamp" 2>/dev/null)" ]; then
-                  echo "Installing Python dependencies..."
-                  if python -m pip install -r requirements.txt; then
-                    printf '%s\n' "$requirements_hash" > "$requirements_stamp"
-                  else
-                    return 1
-                  fi
-                fi
+              # Refresh only when requirements or editable package metadata change.
+              requirements_stamp="$VENV_DIR/.requirements.sha256"
+              if [ "${requirementsHash}" != "$(cat "$requirements_stamp" 2>/dev/null)" ]; then
+                uv pip install --python "$VENV_DIR/bin/python" -r requirements.txt || exit 1
+                printf '%s\n' "${requirementsHash}" > "$requirements_stamp"
               fi
-              
-              echo "Python virtual environment activated."
             '';
           };
         }

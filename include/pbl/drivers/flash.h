@@ -1,253 +1,427 @@
-/* SPDX-FileCopyrightText: 2024 Google LLC */
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
-#include "system/status_codes.h"
+#include <pbl/device.h>
 
-static const uint32_t EXPECTED_SPI_FLASH_ID_32MBIT = 0x20bb16;
-static const uint32_t EXPECTED_SPI_FLASH_ID_64MBIT = 0x20bb17;
+// Program and erase units of the NOR parts in use, for sizes known at build time
+#define PAGE_SIZE_BYTES (0x100)
 
-typedef struct FlashSecurityRegisters {
-  const uint32_t *sec_regs;
-  uint8_t num_sec_regs;
-  uint16_t sec_reg_size;
-} FlashSecurityRegisters;
+#define SECTOR_SIZE_BYTES (0x10000)
+#define SECTOR_ADDR_MASK  (~(SECTOR_SIZE_BYTES - 1))
 
-/**
- * Configure the micro's peripherals to communicate with the flash
- * chip.
- */
-void flash_init(void);
-
-//! Stop all flash transactions.
-void flash_stop(void);
+#define SUBSECTOR_SIZE_BYTES (0x1000)
+#define SUBSECTOR_ADDR_MASK  (~(SUBSECTOR_SIZE_BYTES - 1))
 
 /**
- * Retrieve the first 3 bytes of the flash's device id. This ID
- * should remain fixed across all chips.
- */
-uint32_t flash_whoami(void);
-
-/**
- * Read 1 or more bytes starting at the specified 24bit address into
- * the provided buffer. This function does no range checking, so it is
- * currently possible to run off the end of the flash.
+ * @defgroup drivers_flash Flash
+ * @ingroup drivers
+ * @brief Flash class, for NOR flash and for memories that need no erase, as RRAM.
  *
- * @param buffer A byte-buffer that will be used to store the data
- * read from flash.
- * @param start_addr The address of the first byte to be read from flash.
- * @param buffer_size The total number of bytes to be read from flash.
- */
-void flash_read_bytes(uint8_t *buffer, uint32_t start_addr, uint32_t buffer_size);
-
-/**
- * Write 1 or more bytes from the buffer to flash starting at the
- * specified 24bit address. This function will handle both writing a
- * buffer that is larger than the flash's page size and writing to a
- * non-page aligned address.
+ * A flash is a struct pbl_flash device. Addresses are offsets from its first byte, wherever the
+ * SoC maps it. On NOR flash, writes only clear bits, so the target range must be erased first.
+ * Erases work on whole subsectors: the class erases a range with as few sector and subsector
+ * erases as it can, skipping the blank ones.
  *
- * @param buffer A byte-buffer containing the data to be written to flash.
- * @param start_addr The address of the first byte to be written to flash.
- * @param buffer_size The total number of bytes to be written.
- */
-void flash_write_bytes(const uint8_t *buffer, uint32_t start_addr, uint32_t buffer_size);
-
-typedef void (*FlashOperationCompleteCb)(void *context, status_t result);
-
-/**
- * Erase a subsector asynchronously.
+ * A flash with @ref PBL_FLASH_NO_ERASE, as RRAM, writes any data over any data. Erasing it only
+ * fills the range with the erased value, at the cost of a write, for code that needs to find it
+ * blank: code that erases only to write again checks pbl_flash_needs_erase() and skips the erase.
+ * Its writes program whole units of @c write_size bytes, so writing a part of one wears all of it.
  *
- * The callback function will be called when the erase completes, whether the
- * erase succeeded or failed. The callback will be executed on an arbitrary
- * (possibly high-priority) task, so the callback function must return quickly.
- * The callback may also be called directly from within flash_erase_subsector.
- */
-void flash_erase_subsector(uint32_t subsector_addr, FlashOperationCompleteCb on_complete,
-                           void *context);
-
-/**
- * Erase a sector asynchronously.
+ * @code{.c}
+ * static void prv_erased(int status, void *arg) {
+ *   // Runs on the high priority system work queue: keep it short
+ * }
  *
- * The callback function will be called when the erase completes, whether the
- * erase succeeded or failed. The callback will be executed on an arbitrary
- * (possibly high-priority) task, so the callback function must return quickly.
- * The callback may also be called directly from within flash_erase_sector.
- */
-void flash_erase_sector(uint32_t sector_addr, FlashOperationCompleteCb on_complete, void *context);
-
-/**
- * Erase the subsector containing the specified address.
- */
-void flash_erase_subsector_blocking(uint32_t subsector_addr);
-
-/**
- * Erase the sector containing the specified address.
+ * ret = pbl_flash_erase(FLASH, addr, len);
+ * if (ret != 0) {
+ *   return ret;
+ * }
  *
- * Beware: this function takes 100ms+ to execute, so be careful when you call it.
- */
-void flash_erase_sector_blocking(uint32_t sector_addr);
-
-/**
- * Check whether the sector containing the specified address is already erased.
- */
-bool flash_sector_is_erased(uint32_t sector_addr);
-
-/**
- * Check whether the subsector containing the specified address is already erased.
- */
-bool flash_subsector_is_erased(uint32_t sector_addr);
-
-/**
- * Erase the entire contents of flash.
+ * ret = pbl_flash_write(FLASH, addr, data, sizeof(data));
+ * if (ret != 0) {
+ *   return ret;
+ * }
  *
- * Note: This is a very slow (up to a minute) blocking operation. Don't let the watchdog kill
- * you when calling this.
- */
-void flash_erase_bulk(void);
-
-/**
- * Erase a region of flash asynchronously using as few erase operations as
- * possible.
+ * ret = pbl_flash_erase_async(FLASH, other_addr, other_len, prv_erased, nullptr);
+ * @endcode
  *
- * At least (max_start, min_end) but no more than (min_start, max_end) will be
- * erased. Both min_start and max_end must be aligned to a subsector address as
- * that is the smallest unit that can be erased.
- */
-void flash_erase_optimal_range(uint32_t min_start, uint32_t max_start, uint32_t min_end,
-                               uint32_t max_end, FlashOperationCompleteCb on_complete,
-                               void *context);
-
-/**
- * Configure the flash driver to enter a deep sleep mode between commands.
- */
-void flash_sleep_when_idle(bool enable);
-
-//! @return True if sleeping when idle is currently enabled.
-bool flash_get_sleep_when_idle(void);
-
-void debug_flash_dump_registers(void);
-
-//! @return true if the flash peripheral has been initialized.
-bool flash_is_initialized(void);
-
-//! Helper function to check that the Flash ID (whoami) is correct
-//! @return true if the flash ID matches what we expect based on the board config
-bool flash_is_whoami_correct(void);
-
-//! Helper function to extract the Flash Size from the ID (whoami)
-//! @return the size of the flash in bytes
-size_t flash_get_size(void);
-
-// This is only intended to be called when entering stop mode. It does not use
-// any locks because IRQs have already been disabled. The idea is to only incur
-// the wait penalty for entering/exiting deep sleep mode for the flash
-// before/after stop mode. The flash part consumes ~100uA in standby mode and
-// ~10uA when its in deep sleep mode. If the MCU is not in stop mode, this
-// difference is negligible
-void flash_power_down_for_stop_mode(void);
-void flash_power_up_after_stop_mode(void);
-
-typedef enum {
-  FLASH_MODE_ASYNC = 0,
-  FLASH_MODE_SYNC_BURST,
-
-  // Add new modes above this
-  FLASH_MODE_NUM_MODES
-} FlashModeType;
-
-/**
- * Manually switches modes between asynchronous/synchronous
+ * Calls are serialized per device and must not be issued from ISRs. A read or write issued while
+ * an erase is in progress suspends the erase, if the driver can, and the class resumes it shortly
+ * after. Only one erase runs at a time: starting another one blocks until the first is done.
  *
+ * Calls return 0 or a negative errno: @c -EINVAL for a range outside the flash or an unaligned
+ * erase, @c -EACCES for a write or erase in the protected range and @c -ENODEV if the flash is
+ * not ready. A hardware failure while reading, writing or erasing is fatal.
+ *
+ * After pbl_flash_coredump_init() the class runs without OS services: no locking, no timers, no
+ * sleeping, and erases are synchronous. That is not reversible.
+ * @{
  */
-void flash_switch_mode(FlashModeType mode);
 
-// Returns the sector address that the given flash address lies in
-uint32_t flash_get_sector_base_address(uint32_t flash_addr);
+struct pbl_flash;
 
-// Returns the subsector address that the given flash address lies in
-uint32_t flash_get_subsector_base_address(uint32_t flash_addr);
+/**
+ * @brief Completion callback of pbl_flash_erase_async().
+ *
+ * Runs on @ref pbl_sys_workq_high, or from the caller if there is nothing to erase, with no lock
+ * held:
+ * it may start another erase.
+ *
+ * @param status 0 or a negative errno.
+ * @param arg Callback argument.
+ */
+typedef void (*pbl_flash_erase_cb_t)(int status, void *arg);
 
-// Enable write protection on flash
-void flash_enable_write_protection(void);
+/** @brief The flash writes any data over any data, and needs no erase. */
+#define PBL_FLASH_NO_ERASE (1U << 0)
 
-// Write-protects the prf region of flash
-void flash_prf_set_protection(bool do_protect);
+/** @brief Flash geometry. */
+struct pbl_flash_geometry {
+  /** Size, in bytes. */
+  uint32_t size;
+  /** Program page size, in bytes. */
+  uint32_t page_size;
+  /** Unit the flash programs at once, in bytes, or 0 for single bytes. */
+  uint32_t write_size;
+  /** Flags, @c PBL_FLASH_*. */
+  uint32_t flags;
+  /** Large erase unit, in bytes. */
+  uint32_t sector_size;
+  /** Small erase unit, in bytes. */
+  uint32_t subsector_size;
+  /** Typical sector erase time, to pace erase polling. */
+  uint16_t sector_erase_ms;
+  /** Typical subsector erase time, to pace erase polling. */
+  uint16_t subsector_erase_ms;
+};
 
-//! Compute a CRC32 checksum of a region of flash.
-uint32_t flash_crc32(uint32_t flash_addr, uint32_t length);
+/** @brief Organization of the user one-time programmable (OTP) area. */
+struct pbl_flash_otp_info {
+  /** Size of each region, in bytes. */
+  uint32_t region_len;
+  /** Number of regions, 0 without OTP. */
+  uint8_t n_regions;
+};
 
-//! Apply the legacy defective checksum to a region of flash.
-uint32_t flash_calculate_legacy_defective_checksum(uint32_t flash_addr, uint32_t length);
+/** @brief A named range of the OTP area. */
+struct pbl_flash_otp_cell {
+  /** Name. */
+  const char *name;
+  /** Offset in the OTP area. */
+  uint32_t offset;
+  /** Size, in bytes. */
+  uint32_t len;
+};
 
-//! Call this before any external flash access (including memory-mapped)
-//! to power on the flash peripheral if it wasn't already, and
-//! to increase the internal reference counter that prevents flash peripheral from powering down.
-void flash_use(void);
+/** @brief Named ranges of the OTP area, as laid out by the board. */
+struct pbl_flash_otp_layout {
+  /** Cells. */
+  const struct pbl_flash_otp_cell *cells;
+  /** Number of cells. */
+  uint8_t num_cells;
+};
 
-//! Convenience for \ref flash_release_many with num_locks = 1
-void flash_release(void);
+/** @brief Initializer for a struct pbl_flash_otp_cell. */
+#define PBL_FLASH_OTP_CELL(_name, _offset, _len) \
+  {.name = (_name), .offset = (_offset), .len = (_len)}
 
-//! Call this after you finished accessing external flash
-//! to decrease the internal reference counter by num_locks, and
-//! to turn off the flash peripheral if the reference counter reaches 0
-//! param num_locks usually 1, the amount by which the reference counter should be decremented
-void flash_release_many(uint32_t num_locks);
+/** @brief Function run while the flash is powered down, see pbl_flash_power_down(). */
+typedef void (*pbl_flash_pm_fn_t)(void *arg);
 
-//! Read security register
-//!
-//! @param addr The address of the security register to read.
-//!
-//! @param [out] val The value of the security register read.
-//!
-//! @retval S_SUCCESS if the read was successful
-//! @retval StatusCode if the read failed
-status_t flash_read_security_register(uint32_t addr, uint8_t *val);
+/** @brief The board's storage flash. */
+extern const struct pbl_flash *const FLASH;
 
-//! Check if a security register is locked
-//!
-//! @param addr The address of the security register to check.
-//! @param [out] locked True if the security registers are locked
-//!
-//! @retval S_SUCCESS if the check was successful
-//! @retval StatusCode if the check failed
-status_t flash_security_register_is_locked(uint32_t addr, bool *locked);
+/**
+ * @brief Get the geometry of a flash.
+ *
+ * @param flash Flash.
+ * @return Its geometry.
+ */
+const struct pbl_flash_geometry *pbl_flash_get_geometry(const struct pbl_flash *flash);
 
-//! Erase security register
-//!
-//! @param addr The address of the security register to erase.
-//!
-//! @retval S_SUCCESS if the erase was successful
-//! @retval StatusCode if the erase failed
-status_t flash_erase_security_register(uint32_t addr);
+/**
+ * @brief Check whether a flash must be erased before data is written over data.
+ * @param flash Flash.
+ * @return False with @ref PBL_FLASH_NO_ERASE.
+ */
+bool pbl_flash_needs_erase(const struct pbl_flash *flash);
 
-//! Write security register
-//!
-//! @param addr The address of the security register to write.
-//!
-//! @param val The value to write to the security register.
-//!
-//! @retval S_SUCCESS if the write was successful
-//! @retval StatusCode if the write failed
-status_t flash_write_security_register(uint32_t addr, uint8_t val);
+/**
+ * @brief Read data.
+ *
+ * @param flash Flash.
+ * @param addr Address.
+ * @param[out] buf Buffer.
+ * @param len Number of bytes.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_read(const struct pbl_flash *flash, uint32_t addr, void *buf, size_t len);
 
-//! Obtain security registers information
-//!
-//! @returns The information about the security registers.
-const FlashSecurityRegisters *flash_security_registers_info(void);
+/**
+ * @brief Program data into an erased range, or over any data without pbl_flash_needs_erase().
+ *
+ * @param flash Flash.
+ * @param addr Address.
+ * @param buf Data.
+ * @param len Number of bytes.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_write(const struct pbl_flash *flash, uint32_t addr, const void *buf, size_t len);
 
-#ifdef CONFIG_RECOVERY_FW
-//! Lock security register
-//!
-//! @warning This is a one time operation and will permanently lock the security registers.
-//!
-//! @param addr The address of the security register to lock.
-//!
-//! @retval S_SUCCESS if the lock was successful
-//! @retval StatusCode if the lock failed
-status_t flash_lock_security_register(uint32_t addr);
-#endif // CONFIG_RECOVERY_FW
+/**
+ * @brief Erase a range.
+ *
+ * Feeds the caller's task watchdog while it waits, unless a single erase unit takes unreasonably
+ * long.
+ *
+ * @param flash Flash.
+ * @param addr Address, aligned to a subsector.
+ * @param len Number of bytes, rounded up to a subsector.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_erase(const struct pbl_flash *flash, uint32_t addr, size_t len);
+
+/**
+ * @brief Erase a range, returning once the erase has started.
+ *
+ * @param flash Flash.
+ * @param addr Address, aligned to a subsector.
+ * @param len Number of bytes, rounded up to a subsector.
+ * @param cb Completion callback.
+ * @param arg Callback argument.
+ * @return 0 if @p cb will be called, or a negative errno.
+ */
+int pbl_flash_erase_async(const struct pbl_flash *flash, uint32_t addr, size_t len,
+                          pbl_flash_erase_cb_t cb, void *arg);
+
+/**
+ * @brief Check whether a range is erased.
+ *
+ * @param flash Flash.
+ * @param addr Address.
+ * @param len Number of bytes.
+ * @return True if the flash is ready and every byte reads as erased.
+ */
+bool pbl_flash_is_erased(const struct pbl_flash *flash, uint32_t addr, size_t len);
+
+/**
+ * @brief Refuse writes and erases in a range, replacing the previous one.
+ *
+ * @param flash Flash.
+ * @param addr Address.
+ * @param len Number of bytes.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_protect(const struct pbl_flash *flash, uint32_t addr, size_t len);
+
+/**
+ * @brief Allow writes and erases everywhere.
+ *
+ * @param flash Flash.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_unprotect(const struct pbl_flash *flash);
+
+/**
+ * @brief Wait for the erase in progress, if any, and return the hardware to the state the boot
+ * code expects, before a reset.
+ *
+ * The flash then refuses every call with @c -ENODEV, until pbl_flash_coredump_init().
+ *
+ * @param flash Flash.
+ */
+void pbl_flash_stop(const struct pbl_flash *flash);
+
+/**
+ * @brief Re-initialize the flash for use from a fault handler.
+ *
+ * @param flash Flash.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_coredump_init(const struct pbl_flash *flash);
+
+/**
+ * @brief Power the flash down while a function runs, with interrupts disabled.
+ *
+ * The flash stays powered while an erase is in progress, but @p fn always runs. When the CPU
+ * executes from the flash, @p fn must run from RAM.
+ *
+ * @param flash Flash.
+ * @param fn Function to run.
+ * @param arg Argument of @p fn.
+ */
+void pbl_flash_power_down(const struct pbl_flash *flash, pbl_flash_pm_fn_t fn, void *arg);
+
+/**
+ * @brief Power the flash down until pbl_flash_pm_resume(), with interrupts disabled.
+ *
+ * For a flash the CPU does not execute from, see pbl_flash_power_down() otherwise.
+ *
+ * @param flash Flash.
+ * @retval 0 Powered down.
+ * @retval -EBUSY An erase or a transfer is in progress.
+ * @retval -ENOTSUP The driver cannot.
+ */
+int pbl_flash_pm_suspend(const struct pbl_flash *flash);
+
+/**
+ * @brief Power the flash back up after pbl_flash_pm_suspend().
+ *
+ * @param flash Flash.
+ */
+void pbl_flash_pm_resume(const struct pbl_flash *flash);
+
+/**
+ * @brief CRC-32 of a range.
+ *
+ * @param flash Flash.
+ * @param addr Address.
+ * @param len Number of bytes.
+ * @return CRC-32.
+ */
+uint32_t pbl_flash_crc32(const struct pbl_flash *flash, uint32_t addr, size_t len);
+
+/**
+ * @brief Legacy checksum of a range, as used by firmware images and resources.
+ *
+ * @param flash Flash.
+ * @param addr Address.
+ * @param len Number of bytes.
+ * @return Checksum.
+ */
+uint32_t pbl_flash_crc32_legacy(const struct pbl_flash *flash, uint32_t addr, size_t len);
+
+/**
+ * @name One-time programmable area
+ *
+ * The user OTP area of drivers that select @c FLASH_OTP: @c n_regions regions of
+ * @c region_len bytes, region @c i starting at offset @c i * @c region_len. OTP bits are
+ * programmed like the main array, from erased (1) to 0, and a locked region can no longer be
+ * programmed or erased. Locking is irreversible: only the recovery firmware builds it, and it is
+ * never done implicitly. The board names the ranges it stores data in as cells.
+ * @{
+ */
+
+/**
+ * @brief Get the OTP organization.
+ *
+ * @param flash Flash.
+ * @param[out] info Organization.
+ * @return 0, or @c -ENOTSUP without OTP.
+ */
+int pbl_flash_otp_get_info(const struct pbl_flash *flash, struct pbl_flash_otp_info *info);
+
+/**
+ * @brief Read from the OTP area.
+ *
+ * @param flash Flash.
+ * @param offs Offset in the OTP area.
+ * @param[out] buf Buffer.
+ * @param len Number of bytes.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_otp_read(const struct pbl_flash *flash, uint32_t offs, void *buf, size_t len);
+
+/**
+ * @brief Program the OTP area.
+ *
+ * @param flash Flash.
+ * @param offs Offset in the OTP area.
+ * @param buf Data.
+ * @param len Number of bytes.
+ * @return 0, @c -EROFS if a region in the range is locked, or another negative errno.
+ */
+int pbl_flash_otp_write(const struct pbl_flash *flash, uint32_t offs, const void *buf, size_t len);
+
+/**
+ * @brief Check whether an OTP region is locked.
+ *
+ * @param flash Flash.
+ * @param region Region.
+ * @param[out] locked Lock state.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_otp_is_locked(const struct pbl_flash *flash, uint8_t region, bool *locked);
+
+/**
+ * @brief Lock an OTP region forever.
+ *
+ * @param flash Flash.
+ * @param region Region.
+ * @return 0, @c -ENOTSUP if the flash cannot lock it, or another negative errno.
+ */
+int pbl_flash_otp_lock(const struct pbl_flash *flash, uint8_t region);
+
+/**
+ * @brief Erase an OTP region.
+ *
+ * @param flash Flash.
+ * @param region Region.
+ * @return 0, @c -ENOTSUP if the flash cannot erase it, @c -EROFS if the region is locked,
+ * or another negative errno.
+ */
+int pbl_flash_otp_erase(const struct pbl_flash *flash, uint8_t region);
+
+/**
+ * @brief Find an OTP cell by name.
+ *
+ * @param flash Flash.
+ * @param name Name.
+ * @return Cell, or NULL if the board has no such cell.
+ */
+const struct pbl_flash_otp_cell *pbl_flash_otp_cell_get(const struct pbl_flash *flash,
+                                                        const char *name);
+
+/**
+ * @brief Get the size of an OTP cell.
+ *
+ * @param cell Cell.
+ * @return Size of the cell, in bytes.
+ */
+size_t pbl_flash_otp_cell_get_size(const struct pbl_flash_otp_cell *cell);
+
+/**
+ * @brief Read an OTP cell.
+ *
+ * @param flash Flash.
+ * @param cell Cell.
+ * @param[out] buf Data.
+ * @param len Size of @p buf in bytes, at least the size of the cell.
+ * @return 0, @c -EINVAL if @p buf is too small, or another negative errno.
+ */
+int pbl_flash_otp_cell_read(const struct pbl_flash *flash, const struct pbl_flash_otp_cell *cell,
+                            void *buf, size_t len);
+
+/**
+ * @brief Program the start of an OTP cell.
+ *
+ * @param flash Flash.
+ * @param cell Cell.
+ * @param buf Data.
+ * @param len Number of bytes, at most the size of the cell.
+ * @return 0, @c -EINVAL if @p len exceeds the cell, @c -EROFS if it is locked, or another
+ * negative errno.
+ */
+int pbl_flash_otp_cell_write(const struct pbl_flash *flash, const struct pbl_flash_otp_cell *cell,
+                             const void *buf, size_t len);
+
+/**
+ * @brief Check whether an OTP cell is locked, every region it spans being locked.
+ *
+ * @param flash Flash.
+ * @param cell Cell.
+ * @param[out] locked Lock state.
+ * @return 0 or a negative errno.
+ */
+int pbl_flash_otp_cell_is_locked(const struct pbl_flash *flash,
+                                 const struct pbl_flash_otp_cell *cell, bool *locked);
+
+/** @} */
+
+/** @} */

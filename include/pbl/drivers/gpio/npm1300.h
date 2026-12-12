@@ -1,0 +1,59 @@
+/* SPDX-FileCopyrightText: 2026 Core Devices LLC */
+/* SPDX-License-Identifier: Apache-2.0 */
+
+#pragma once
+
+#include <stdint.h>
+
+#include <pbl/drivers/gpio/driver.h>
+#include <pbl/drivers/mfd/npm1300.h>
+
+/**
+ * @defgroup drivers_gpio_npm1300 nPM1300 GPIO
+ * @ingroup drivers_gpio
+ * @brief @ref drivers_gpio port over the five GPIOs of the nPM1300, a cell of
+ * @ref drivers_mfd_npm1300.
+ *
+ * A pin's pull-up is only enabled while it drives high.
+ * @{
+ */
+
+/** Number of GPIOs. */
+#define NPM1300_GPIO_NUM_PINS 5U
+
+/** @cond INTERNAL_HIDDEN */
+struct pbl_gpio_npm1300_state {
+  uint8_t pullup_mask;
+};
+/** @endcond */
+
+/** @brief nPM1300 GPIO port. */
+struct pbl_gpio_npm1300 {
+  /** GPIO port, child of the core. */
+  struct pbl_gpio_port port;
+  /** Runtime state. */
+  struct pbl_gpio_npm1300_state *state;
+};
+
+/** @cond INTERNAL_HIDDEN */
+extern const struct pbl_gpio_port_ops pbl_gpio_npm1300_ops;
+/** @endcond */
+
+/**
+ * @brief Define the GPIO port.
+ *
+ * Pins are then referenced with @c PBL_GPIO(&sym.port, pin, flags).
+ *
+ * @param sym Symbol of the port.
+ * @param _pmic Core, a struct pbl_mfd_npm1300.
+ */
+#define PBL_GPIO_NPM1300_DEFINE(sym, _pmic)                                                        \
+  PBL_DEVICE_STATE_DEFINE(sym);                                                                    \
+  static struct pbl_gpio_npm1300_state sym##_npm1300_gpio_state;                                   \
+  PBL_DEVICE_INSTANCE(sym, struct pbl_gpio_npm1300, struct pbl_gpio_port, port) {                  \
+    .port = PBL_GPIO_PORT_INIT(sym, "npm1300_gpio", nullptr, &(_pmic)->dev, &pbl_gpio_npm1300_ops, \
+                               NPM1300_GPIO_NUM_PINS, nullptr),                                    \
+    .state = &sym##_npm1300_gpio_state,                                                            \
+  }
+
+/** @} */

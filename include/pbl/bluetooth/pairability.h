@@ -5,4 +5,21 @@
 
 #include <stdbool.h>
 
-void pbl_bt_le_pairability_set_enabled(bool enabled);
+/**
+ * @defgroup bluetooth_pairability Pairability
+ * @ingroup bluetooth
+ * @brief Whether new pairings are accepted.
+ * @{
+ */
+
+/**
+ * @brief Allow or refuse new pairings.
+ *
+ * When disabled, pairing requests from peers that are not bonded are
+ * rejected. Bonded peers can still re-encrypt and re-pair.
+ *
+ * @param enabled true to accept pairing requests.
+ */
+void pbl_bt_pairability_set_enabled(bool enabled);
+
+/** @} */

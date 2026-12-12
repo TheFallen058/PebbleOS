@@ -1,233 +1,183 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <pthread.h>
-#include <stdio.h>
-#include <stdlib.h>
+#define _GNU_SOURCE
+
+#include "posix.h"
+
 #include <string.h>
-#include <unistd.h>
 
-#include "pbl/kernel/idle.h"
+#include <pbl/kernel/time.h>
 
-#include "kernel.h"
-#include "kernel_test.h"
+#include <kernel.h>
+#include <pthread.h>
 
-// One pthread per kernel thread; the one holding s_cpu is the one the
-// kernel considers running. Switches hand s_cpu over explicitly, so the
+// The thread state is host memory, not firmware heap.
+#undef malloc
+#undef free
+#undef calloc
+#include <stdlib.h>
+
+// One pthread per kernel thread; the one holding posix_cpu is the one the
+// kernel considers running. Switches hand posix_cpu over explicitly, so the
 // scheduling is as deterministic as on the target.
 
 struct pbl_thread *pbl_cur;
 
-static pthread_mutex_t s_cpu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t s_stop_cond = PTHREAD_COND_INITIALIZER;
-static bool s_switch_pending;
-static bool s_in_isr;
-static bool s_stopped;
+void arch_cur_set(struct pbl_thread *t) {
+  pbl_cur = t;
+}
 
-// pthreads of threads that died without being joined yet.
-static pthread_t s_zombies[64];
-static size_t s_num_zombies;
+pthread_mutex_t posix_cpu = PTHREAD_MUTEX_INITIALIZER;
+bool posix_switch_pending;
+bool posix_in_isr;
 
-static void prv_add_zombie(pthread_t tid) {
-  if (s_num_zombies < sizeof(s_zombies) / sizeof(s_zombies[0])) {
-    s_zombies[s_num_zombies++] = tid;
+// The cleanup handler pushed in prv_thread_main() gives posix_cpu back.
+static void prv_exit(struct posix_thread *pt) {
+  pthread_cond_destroy(&pt->wake);
+  free(pt);
+  pthread_exit(nullptr);
+}
+
+void posix_park(struct posix_thread *pt) {
+  while (!pt->run && !pt->aborted) {
+    pthread_cond_wait(&pt->wake, &posix_cpu);
+  }
+  if (pt->aborted) {
+    prv_exit(pt);
   }
 }
 
-// A cancelled thread leaves its condition wait owning s_cpu; give it back.
+// Gives posix_cpu back whenever a kernel pthread ends, cancelled or exited.
+// Nothing else may unlock it on the way out, or the next owner loses it.
 static void prv_release_cpu(void *arg) {
   (void)arg;
-  pthread_mutex_unlock(&s_cpu);
+  pthread_mutex_unlock(&posix_cpu);
 }
 
 static void *prv_thread_main(void *arg) {
-  struct pbl_thread *t = arg;
-  pthread_mutex_lock(&s_cpu);
-  pthread_cleanup_push(prv_release_cpu, NULL);
-  while (!t->backend.arch.run) {
-    pthread_cond_wait(&t->backend.arch.wake, &s_cpu);
-  }
-  t->backend.arch.entry(t->backend.arch.arg);
-  pbl_thread_abort(NULL);
+  struct posix_thread *pt = arg;
+#ifdef __APPLE__
+  pthread_setname_np(pt->name);
+#else
+  pthread_setname_np(pthread_self(), pt->name);
+#endif
+  pthread_mutex_lock(&posix_cpu);
+  pthread_cleanup_push(prv_release_cpu, nullptr);
+  posix_park(pt);
+  pt->entry(pt->arg);
+  pbl_thread_abort(nullptr);
   pthread_cleanup_pop(1);
-  return NULL;
+  return nullptr;
 }
 
-void arch_init(void) {
+// The cycle counter counts nanoseconds of the host's monotonic clock
+void arch_early_init(void) {
+  pbl_cycles_per_sec_set(1000000000U);
 }
 
 void arch_thread_init(struct pbl_thread *t, void (*entry)(void *), void *arg) {
-  pthread_cond_init(&t->backend.arch.wake, NULL);
-  t->backend.arch.entry = entry;
-  t->backend.arch.arg = arg;
-  t->backend.arch.created = false;
-  t->backend.arch.run = false;
+  struct posix_thread *pt = calloc(1, sizeof(*pt));
+  PBL_ASSERTN(pt != nullptr);
+  pthread_cond_init(&pt->wake, nullptr);
+  pt->entry = entry;
+  pt->arg = arg;
+  strncpy(pt->name, t->name, sizeof(pt->name) - 1);
+  t->backend.arch.pt = pt;
 }
 
-void arch_thread_regions_set(struct pbl_thread *t, const MpuRegion *const *regions) {
-  (void)t;
-  (void)regions;
-}
-
-static void prv_run(struct pbl_thread *t) {
-  t->backend.arch.run = true;
-  if (!t->backend.arch.created) {
-    t->backend.arch.created = true;
-    pthread_create(&t->backend.arch.tid, NULL, prv_thread_main, t);
+void posix_run(struct pbl_thread *t) {
+  struct posix_thread *pt = t->backend.arch.pt;
+  pt->run = true;
+  if (!pt->created) {
+    pt->created = true;
+    pthread_create(&pt->tid, nullptr, prv_thread_main, pt);
   } else {
-    pthread_cond_signal(&t->backend.arch.wake);
+    pthread_cond_signal(&pt->wake);
   }
 }
 
-static void prv_switch(void) {
-  s_switch_pending = false;
+void posix_switch(void) {
+  posix_switch_pending = false;
   struct pbl_thread *prev = pbl_cur;
-  struct pbl_thread *next = sched_switch_in();
+  struct pbl_thread *next = sched_next;
   if (next == prev) {
     return;
   }
-  prv_run(next);
+  arch_cur_set(next);
+  struct posix_thread *pt = prev->backend.arch.pt;
+  posix_run(next);
   if (prev->backend.state == PBL_THREAD_DEAD) {
-    prv_add_zombie(prev->backend.arch.tid);
-    pthread_mutex_unlock(&s_cpu);
-    pthread_exit(NULL);
+    prev->backend.arch.pt = nullptr;
+    posix_add_zombie(pt->tid);
+    prv_exit(pt);
   }
-  prev->backend.arch.run = false;
-  while (!prev->backend.arch.run) {
-    pthread_cond_wait(&prev->backend.arch.wake, &s_cpu);
-  }
+  pt->run = false;
+  posix_park(pt);
 }
 
 void arch_switch_request(void) {
-  s_switch_pending = true;
+  posix_switch_pending = true;
 }
 
 void arch_thread_exit(void) {
   // pbl_thread_abort() already switched away and ended this pthread.
-  pthread_mutex_unlock(&s_cpu);
-  pthread_exit(NULL);
+  pthread_exit(nullptr);
 }
 
 void arch_thread_aborted(struct pbl_thread *t) {
-  if (t->backend.arch.created) {
-    prv_add_zombie(t->backend.arch.tid);
+  struct posix_thread *pt = t->backend.arch.pt;
+  if (!pt->created) {
+    pthread_cond_destroy(&pt->wake);
+    free(pt);
+  } else {
+    // It ends itself once it gets the CPU back.
+    posix_add_zombie(pt->tid);
+    pt->aborted = true;
+    pthread_cond_signal(&pt->wake);
   }
+  t->backend.arch.pt = nullptr;
 }
 
 bool arch_in_isr(void) {
-  return s_in_isr;
+  return posix_in_isr;
 }
 
-void arch_irq_disable(void) {
+// Threads only yield the CPU when they block, which no heap operation does.
+void arch_heap_lock(void) {
 }
 
-void arch_irq_enable(void) {
-  if (!s_in_isr && s_switch_pending && pbl_kernel_is_started()) {
-    prv_switch();
+void arch_heap_unlock(void) {
+}
+
+static unsigned int s_irq_locked;
+
+unsigned int arch_irq_lock(void) {
+  unsigned int key = s_irq_locked;
+  s_irq_locked = 1;
+  return key;
+}
+
+void posix_irq_reset(void) {
+  s_irq_locked = 0;
+  irq_reset_for_test();
+}
+
+bool arch_irq_is_locked(void) {
+  return s_irq_locked != 0;
+}
+
+void arch_irq_unlock(unsigned int key) {
+  s_irq_locked = key;
+  if (key != 0) {
+    return;
+  }
+  if (!posix_in_isr && posix_switch_pending && pbl_kernel_is_started()) {
+    posix_switch();
   }
 }
 
 void arch_thread_saved_regs(const struct pbl_thread *t, struct pbl_thread_saved_regs *regs) {
   (void)t;
-  *regs = (struct pbl_thread_saved_regs){0};
-}
-
-void arch_thread_info_regs(const struct pbl_thread *t, uint32_t regs[PBL_THREAD_REG_COUNT]) {
-  (void)t;
-  memset(regs, 0, sizeof(uint32_t) * PBL_THREAD_REG_COUNT);
-}
-
-// Idle means nothing can run until the next timeout: jump the clock there.
-void arch_idle(pbl_tick_t max_ticks) {
-  if (s_stopped) {
-    pthread_mutex_lock(&s_cpu);
-    pthread_cond_signal(&s_stop_cond);
-    pthread_mutex_unlock(&s_cpu);
-    for (;;) {
-      pause();
-    }
-  }
-  if (max_ticks == PBL_TICK_FOREVER) {
-    fprintf(stderr, "kernel test: every thread is blocked forever\n");
-    abort();
-  }
-  pbl_irq_lock();
-  sched_idle_slept(max_ticks);
-  pbl_irq_unlock();
-}
-
-void arch_start(void) {
-  irq_reset();
-  pthread_mutex_lock(&s_cpu);
-  prv_run(pbl_cur);
-  while (!s_stopped) {
-    pthread_cond_wait(&s_stop_cond, &s_cpu);
-  }
-  pthread_mutex_unlock(&s_cpu);
-  for (struct pbl_thread *t = pbl_all_threads; t != NULL; t = t->backend.all_next) {
-    if (t->backend.arch.created) {
-      pthread_cancel(t->backend.arch.tid);
-      pthread_join(t->backend.arch.tid, NULL);
-    }
-  }
-  // Only the test harness gets here; it re-enters through pbl_test_kernel_run().
-  pthread_exit(NULL);
-}
-
-// ---- test harness -----------------------------------------------------------
-
-void pbl_test_kernel_run(void) {
-  s_stopped = false;
-  s_switch_pending = false;
-  s_in_isr = false;
-  sched_start_prepare();
-  irq_reset();
-  pthread_mutex_lock(&s_cpu);
-  prv_run(pbl_cur);
-  while (!s_stopped) {
-    pthread_cond_wait(&s_stop_cond, &s_cpu);
-  }
-  pthread_mutex_unlock(&s_cpu);
-  for (struct pbl_thread *t = pbl_all_threads; t != NULL; t = t->backend.all_next) {
-    if (t->backend.arch.created) {
-      pthread_cancel(t->backend.arch.tid);
-      pthread_join(t->backend.arch.tid, NULL);
-    }
-  }
-  for (size_t i = 0; i < s_num_zombies; i++) {
-    pthread_cancel(s_zombies[i]);
-    pthread_join(s_zombies[i], NULL);
-  }
-  s_num_zombies = 0;
-  sched_reset_for_test();
-}
-
-void pbl_test_kernel_stop(void) {
-  s_stopped = true;
-  pthread_cond_signal(&s_stop_cond);
-  // Park this thread; the harness tears it down.
-  struct pbl_thread *me = pbl_cur;
-  me->backend.arch.run = false;
-  while (!me->backend.arch.run) {
-    pthread_cond_wait(&me->backend.arch.wake, &s_cpu);
-  }
-}
-
-void pbl_test_isr_enter(void) {
-  s_in_isr = true;
-}
-
-void pbl_test_isr_exit(void) {
-  s_in_isr = false;
-  if (s_switch_pending) {
-    prv_switch();
-  }
-}
-
-void pbl_test_tick(uint32_t ticks) {
-  for (uint32_t i = 0; i < ticks; i++) {
-    pbl_test_isr_enter();
-    pbl_kernel_tick_isr();
-    pbl_test_isr_exit();
-  }
+  *regs = (struct pbl_thread_saved_regs){};
 }

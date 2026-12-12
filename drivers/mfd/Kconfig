@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig MFD
+    bool "Multi-function devices"
+    help
+      Drivers for the core of chips that bundle several functions, each
+      handled by a child device in its own subsystem.
+
+if MFD
+
+rsource "Kconfig.npm1300"
+rsource "Kconfig.nrf_cracen"
+
+endif # MFD
+
+rsource "Kconfig.pac55xx_afe"

@@ -23,17 +23,23 @@ jobs:
             src:
               - '.github/actions/**'
               - '.github/workflows/build-qemu-sdkshell.yml'
-              - 'platform/**'
-              - 'resources/**'
-              - 'sdk/**'
-              - 'soc/**'
-              - 'src/**'
-              - 'stored_apps/**'
-              - 'tools/**'
-              - 'third_party/**'
+              - 'apps/**'
+              - 'boards/**'
               - 'cmake/**'
+              - 'drivers/**'
+              - 'pebble/**'
+              - 'include/**'
+              - 'kernel/**'
+              - 'lib/**'
+              - 'soc/**'
+              - 'subsys/**'
+              - 'third_party/**'
+              - 'tools/**'
               - 'CMakeLists.txt'
-              - 'Kconfig'
+              - 'Kconfig*'
+              - 'SDK_VERSION'
+              - 'pbl.yml'
+              - 'requirements.txt'
 
   build-qemu-sdkshell:
     needs: changes-qemu-sdkshell
@@ -41,11 +47,18 @@ jobs:
     runs-on: ubuntu-24.04
 
     container:
-      image: ghcr.io/coredevices/pebbleos-docker:v8
+      image: ghcr.io/coredevices/pebbleos-docker:v21
 
     strategy:
       matrix:
-        board: ["qemu_emery", "qemu_flint", "qemu_gabbro"]
+        platform: [emery, flint, gabbro]
+        include:
+          - platform: emery
+            board: qemu_pebble/m33
+          - platform: flint
+            board: qemu_pebble/m4
+          - platform: gabbro
+            board: qemu_pebble/m33
 
     steps:
       - name: Mark Github workspace as safe
@@ -55,7 +68,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: true
 
       - name: Fetch tags
         run: git fetch --tags --force
@@ -64,6 +76,11 @@ jobs:
         uses: ./.github/actions/rebase
         with:
           submodules: true
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: sdkshell-${{ matrix.platform }}
 
       - name: Install Python dependencies
         run: |
@@ -76,22 +93,30 @@ jobs:
         run: echo "dir=$(npm config get cache)" >> ${GITHUB_OUTPUT}
 
       - name: Configure
-        run: pbl configure --board ${{ matrix.board }} -DCONFIG_SHELL_SDK=y
+        shell: bash
+        run: |
+          platform=$(tr a-z A-Z <<< "${{ matrix.platform }}")
+          pbl configure --board ${{ matrix.board }} -DCONFIG_PLATFORM_${platform}=y -DCONFIG_SHELL_SDK=y
 
       - name: Build
         run: pbl build qemu_image_micro qemu_image_spi
+
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: sdkshell-${{ matrix.platform }}
 
       - name: Copy artifacts
         run: |
           version=$(git describe)
           mkdir artifacts
-          cp build/qemu_micro_flash.bin "artifacts/sdkshell_${{ matrix.board }}_${version}_micro_flash.bin"
-          cp build/qemu_spi_flash.bin "artifacts/sdkshell_${{ matrix.board }}_${version}_spi_flash.bin"
+          cp build/qemu_micro_flash.bin "artifacts/sdkshell_qemu_${{ matrix.platform }}_${version}_micro_flash.bin"
+          cp build/qemu_spi_flash.bin "artifacts/sdkshell_qemu_${{ matrix.platform }}_${version}_spi_flash.bin"
 
       - name: Store
         uses: actions/upload-artifact@v7
         with:
-          name: firmware-${{ matrix.board }}-qemu-sdkshell
+          name: firmware-qemu_${{ matrix.platform }}-qemu-sdkshell
           path: artifacts
 
   build-qemu-sdkshell-status:

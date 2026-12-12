@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Core Devices LLC
+# SPDX-License-Identifier: Apache-2.0
+
+menuconfig NVMEM
+    bool "Non-volatile memories"
+    help
+      Non-volatile memory class (pbl/drivers/nvmem.h), selected by the
+      code that uses cells.
+
+config NVMEM_RETAINED
+    bool
+    select NVMEM
+    help
+      The memory that survives a reset, the retained role, selected by
+      the code keeping data in it.
+
+if NVMEM
+
+rsource "Kconfig.sf32lb"
+rsource "Kconfig.nrf_ficr"
+rsource "Kconfig.pac55xx_info"
+rsource "Kconfig.posix"
+rsource "Kconfig.rmem"
+rsource "Kconfig.rtc_backup"
+rsource "Kconfig.stm32_romem"
+
+config NVMEM_SHELL
+    bool "Non-volatile memory shell commands"
+    default DRIVER_SHELL
+    depends on SHELL && DEVICE_NAMES
+    help
+      The nvmem shell command, to list the memories and read from them.
+
+endif # NVMEM

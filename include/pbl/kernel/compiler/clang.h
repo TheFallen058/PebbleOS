@@ -3,10 +3,14 @@
 
 #pragma once
 
-#include "pbl/kernel/compiler/gcc.h"
+/** @cond INTERNAL_HIDDEN */
+
+#include <pbl/kernel/compiler/gcc.h>
 
 #undef PBL_OPTIMIZE_IMPL
 #define PBL_OPTIMIZE_IMPL(level)
 
 #undef PBL_EXTERNALLY_VISIBLE_IMPL
 #define PBL_EXTERNALLY_VISIBLE_IMPL
+
+/** @endcond */

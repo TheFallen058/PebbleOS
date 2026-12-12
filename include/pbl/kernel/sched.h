@@ -3,21 +3,53 @@
 
 #pragma once
 
-#include "pbl/kernel/types.h"
-#include "pbl/kernel/compiler.h"
+#include <pbl/kernel/compiler.h>
+#include <pbl/kernel/types.h>
 
-//! Starts the scheduler; never returns.
-void pbl_kernel_start(void) PBL_NORETURN;
+/**
+ * @defgroup kernel_sched Scheduler
+ * @ingroup kernel
+ * @brief Scheduler start and preemption control.
+ *
+ * pbl_sched_lock() keeps the calling thread running without masking interrupts: switches
+ * requested meanwhile, e.g. by an ISR waking a higher priority thread, happen at the outermost
+ * pbl_sched_unlock(). Blocking while the scheduler is locked is not allowed.
+ *
+ * @code{.c}
+ * pbl_sched_lock();
+ * prv_update_shared_state();
+ * pbl_sched_unlock();
+ * @endcode
+ * @{
+ */
 
-//! The scheduler has started.
+/**
+ * @brief Check whether the scheduler has started.
+ *
+ * @return true once the scheduler is running threads.
+ */
 bool pbl_kernel_is_started(void);
 
-//! The scheduler has started and preemption is not locked.
+/**
+ * @brief Check whether threads are being scheduled.
+ *
+ * @return true if the scheduler has started and is not locked.
+ */
 bool pbl_kernel_is_running(void);
 
-//! Disables preemption; ISRs still run. Nestable.
+/**
+ * @brief Disable preemption.
+ *
+ * ISRs still run. Nestable; balance each call with pbl_sched_unlock().
+ */
 void pbl_sched_lock(void);
+/** @brief Undo one pbl_sched_lock(), performing any deferred switch at the outermost one. */
 void pbl_sched_unlock(void);
+/**
+ * @brief Check whether preemption is disabled.
+ *
+ * @return true while pbl_sched_lock() is in effect.
+ */
 bool pbl_sched_is_locked(void);
 
-pbl_tick_t pbl_uptime_ticks(void);
+/** @} */

@@ -1,0 +1,34 @@
+{
+    "default": {
+        ".gitignore": "common/gitignore"
+    },
+    "app": {
+        "default": {
+            "src/c/${project_name}.c": "app/main.c",
+            "CMakeLists.txt": "app/CMakeLists.txt",
+            "package.json": "app/package.json",
+            "resources": null
+        },
+        "worker": {
+            "worker_src/c/${project_name}_worker.c": "app/worker.c"
+        },
+        "simple": {
+            "src/c/${project_name}.c": "app/simple.c"
+        },
+        "javascript": {
+            "src/pkjs/index.js": "app/index.js"
+        }
+    },
+    "lib": {
+        "default": {
+            "src/c/${project_name}.c": "lib/lib.c",
+            "include/${project_name}.h": "lib/lib.h",
+            "CMakeLists.txt": "lib/CMakeLists.txt",
+            "package.json": "lib/package.json",
+            "src/resources": null
+        },
+        "javascript": {
+            "src/js/index.js": "lib/lib.js"
+        }
+    }
+}

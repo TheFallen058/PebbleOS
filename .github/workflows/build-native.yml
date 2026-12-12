@@ -1,0 +1,217 @@
+name: Build Firmware (native)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, '*-branch']
+  workflow_call:
+
+jobs:
+  changes-native:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      should-build: ${{ github.event_name == 'push' || steps.filter.outputs.src == 'true' }}
+    steps:
+      - uses: dorny/paths-filter@v4
+        if: github.event_name == 'pull_request'
+        id: filter
+        with:
+          filters: |
+            src:
+              - '.github/actions/**'
+              - '.github/workflows/build-native.yml'
+              - 'boards/**'
+              - 'cmake/**'
+              - 'drivers/**'
+              - 'pebble/**'
+              - 'include/**'
+              - 'kernel/**'
+              - 'lib/**'
+              - 'soc/**'
+              - 'subsys/**'
+              - 'third_party/**'
+              - 'tools/**'
+              - 'CMakeLists.txt'
+              - 'Kconfig*'
+              - 'SDK_VERSION'
+              - 'pbl.yml'
+              - 'requirements.txt'
+
+  build-native:
+    needs: changes-native
+    if: needs.changes-native.outputs.should-build == 'true'
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [linux, macos]
+        platform: [flint, emery, gabbro]
+        include:
+          - host: linux
+            os: ubuntu-24.04
+            container: ghcr.io/coredevices/pebbleos-docker:v21
+          - host: macos
+            os: macos-15
+
+    steps:
+      - name: Mark Github workspace as safe
+        if: matrix.host == 'linux'
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Rebase onto target branch
+        uses: ./.github/actions/rebase
+        with:
+          submodules: true
+
+      - name: Restore the compiler cache
+        if: matrix.host == 'linux'
+        uses: ./.github/actions/ccache
+        with:
+          key: native-${{ matrix.platform }}
+
+      - name: Install host dependencies (macOS)
+        if: matrix.host == 'macos'
+        run: brew install $(grep -v '^#' requirements-brew.txt)
+
+      # The SDK's ARM toolchain builds the app side of the SDK, which the
+      # interpreter of third-party apps is generated from.
+      - name: Install the PebbleOS SDK (macOS)
+        if: matrix.host == 'macos'
+        shell: bash
+        run: |
+          version=$(cat SDK_VERSION)
+          curl -LsSf --retry 5 --retry-all-errors \
+            "https://github.com/coredevices/PebbleOS-SDK/releases/download/v$version/pebbleos-sdk-installer.sh" |
+            sh -s -- --version "$version" --defaults
+
+      - name: Set up Python (macOS)
+        if: matrix.host == 'macos'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Install Python dependencies
+        run: |
+          pip install -U pip
+          pip install -r requirements.txt
+
+      - name: Configure
+        shell: bash
+        run: |
+          platform=$(tr a-z A-Z <<< "${{ matrix.platform }}")
+          pbl configure --board native -DCONFIG_PLATFORM_${platform}=y
+
+      - name: Build
+        run: pbl build
+
+      - name: Save the compiler cache
+        if: matrix.host == 'linux'
+        uses: ./.github/actions/ccache-save
+        with:
+          key: native-${{ matrix.platform }}
+
+      # Boot without a display and check the firmware gets to the launcher.
+      - name: Smoke test
+        shell: bash
+        env:
+          SDL_VIDEODRIVER: dummy
+        run: |
+          set -o pipefail
+          cd build
+          ./pebbleos -t 45 -S smoke.bmp < /dev/null | tee smoke.log
+          grep -q "Starting Launcher" smoke.log
+
+      - name: Store smoke test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-smoke-${{ matrix.host }}-${{ matrix.platform }}
+          path: |
+            build/smoke.log
+            build/smoke.bmp
+
+  # The documentation playground runs the builds of main: Read the Docs
+  # downloads them (docs/_scripts/pbl_playground_fetch_rtd.py)
+  build-wasm:
+    needs: changes-native
+    if: needs.changes-native.outputs.should-build == 'true'
+    runs-on: ubuntu-24.04
+    container: ghcr.io/coredevices/pebbleos-docker:v21
+
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [flint, emery, gabbro]
+
+    steps:
+      - name: Mark Github workspace as safe
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Rebase onto target branch
+        uses: ./.github/actions/rebase
+        with:
+          submodules: true
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: wasm-${{ matrix.platform }}
+
+      - name: Install Python dependencies
+        run: |
+          pip install -U pip
+          pip install -r requirements.txt
+
+      # The page downloads the module: no DWARF, a fraction of the size
+      - name: Configure
+        shell: bash
+        run: |
+          platform=$(tr a-z A-Z <<< "${{ matrix.platform }}")
+          pbl configure --board native/wasm -DCONFIG_PLATFORM_${platform}=y -DCONFIG_DEBUG_INFO=n
+
+      - name: Build
+        run: pbl build
+
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: wasm-${{ matrix.platform }}
+
+      - name: Store the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: wasm-${{ matrix.platform }}
+          path: |
+            build/pebbleos.html
+            build/pebbleos.js
+            build/pebbleos.wasm
+            build/pebbleos.data
+            build/*.png
+          if-no-files-found: error
+
+  build-native-status:
+    needs: [changes-native, build-native, build-wasm]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - if: >-
+          needs.build-native.result == 'failure' ||
+          needs.build-native.result == 'cancelled' ||
+          needs.build-wasm.result == 'failure' ||
+          needs.build-wasm.result == 'cancelled'
+        run: exit 1

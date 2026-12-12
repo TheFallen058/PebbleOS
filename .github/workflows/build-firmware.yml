@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main, '*-branch']
   workflow_call:
+    inputs:
+      sbom:
+        description: Also generate the software bill of materials
+        type: boolean
+        default: false
+      experimental:
+        description: Enable the experimental features
+        type: boolean
+        default: false
 
 jobs:
   changes-firmware:
@@ -23,18 +32,23 @@ jobs:
             src:
               - '.github/actions/**'
               - '.github/workflows/build-firmware.yml'
+              - 'apps/**'
               - 'boards/**'
-              - 'platform/**'
-              - 'resources/**'
-              - 'sdk/**'
-              - 'soc/**'
-              - 'src/**'
-              - 'stored_apps/**'
-              - 'tools/**'
-              - 'third_party/**'
               - 'cmake/**'
+              - 'drivers/**'
+              - 'pebble/**'
+              - 'include/**'
+              - 'kernel/**'
+              - 'lib/**'
+              - 'soc/**'
+              - 'subsys/**'
+              - 'third_party/**'
+              - 'tools/**'
               - 'CMakeLists.txt'
-              - 'Kconfig'
+              - 'Kconfig*'
+              - 'SDK_VERSION'
+              - 'pbl.yml'
+              - 'requirements.txt'
 
   build-firmware:
     needs: changes-firmware
@@ -42,7 +56,7 @@ jobs:
     runs-on: ubuntu-24.04
 
     container:
-      image: ghcr.io/coredevices/pebbleos-docker:v8
+      image: ghcr.io/coredevices/pebbleos-docker:v21
 
     strategy:
       matrix:
@@ -68,7 +82,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          submodules: true
 
       - name: Fetch tags
         run: git fetch --tags --force
@@ -77,6 +90,11 @@ jobs:
         uses: ./.github/actions/rebase
         with:
           submodules: true
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: firmware-${{ matrix.board }}-slot${{ matrix.slot }}
 
       - name: Install Python dependencies
         run: |
@@ -106,13 +124,24 @@ jobs:
           fi
 
       - name: Configure
-        run: pbl configure --board '${{ matrix.board }}' -DCONFIG_FIRMWARE_SLOT=${{ matrix.slot }} -DCONFIG_RELEASE=y
+        run: >-
+          pbl configure --board '${{ matrix.board }}' -DCONFIG_FIRMWARE_SLOT=${{ matrix.slot }} -DCONFIG_RELEASE=y
+          ${{ inputs.experimental && '-DCONFIG_EXPERIMENTAL_FEATURES=y' || '' }}
 
       - name: Build
         run: pbl build
 
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: firmware-${{ matrix.board }}-slot${{ matrix.slot }}
+
       - name: Bundle
         run: pbl bundle
+
+      - name: SBOM
+        if: inputs.sbom
+        run: pbl build sbom
 
       - name: Copy artifacts
         env:
@@ -127,8 +156,11 @@ jobs:
           cp build/pebbleos.hex "artifacts/firmware_${BOARD}_${version}${SLOT_SUFFIX}.hex"
           cp build/pebbleos.bin "artifacts/firmware_${BOARD}_${version}${SLOT_SUFFIX}.bin"
           cp build/pebbleos.elf "artifacts/firmware_${BOARD}_${version}${SLOT_SUFFIX}.elf"
-          cp build/pebbleos_loghash_dict.json \
+          cp build/log.dict.json \
             "artifacts/firmware_${BOARD}_${version}${SLOT_SUFFIX}_loghash_dict.json"
+          if [ -f build/pebbleos.cdx.json ]; then
+            cp build/pebbleos.cdx.json "artifacts/firmware_${BOARD}_${version}${SLOT_SUFFIX}.cdx.json"
+          fi
 
       - name: Copy translation source
         if: matrix.board == 'asterix'
@@ -153,11 +185,93 @@ jobs:
           AWS_DEFAULT_REGION: us-east-1
         run: |
           pip install awscli
-          aws s3 cp build/pebbleos_loghash_dict.json \
+          aws s3 cp build/log.dict.json \
             "s3://${{ vars.LOG_HASH_BUCKET_NAME }}/${{ steps.build_id.outputs.BUILD_ID }}-${{ github.sha }}-normal.json" \
             --endpoint-url "${{ vars.LOG_HASH_BUCKET_ENDPOINT }}"
 
-  upload-translation-source:
+  build-itest:
+    needs: changes-firmware
+    if: needs.changes-firmware.outputs.should-build == 'true'
+    runs-on: ubuntu-24.04
+
+    container:
+      image: ghcr.io/coredevices/pebbleos-docker:v21
+
+    strategy:
+      matrix:
+        board:
+          - getafix@dvt2
+          - obelix@pvt
+
+    steps:
+      - name: Mark Github workspace as safe
+        run: git config --system --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - name: Rebase onto target branch
+        uses: ./.github/actions/rebase
+        with:
+          submodules: true
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache
+        with:
+          key: itest-${{ matrix.board }}
+
+      - name: Install Python dependencies
+        run: |
+          pip install -U pip
+          pip install -r requirements.txt
+
+      - name: Set artifact board name
+        id: artifact_board
+        run: echo "NAME=$(printf '%s' "$BOARD" | tr @ _)" >> "$GITHUB_OUTPUT"
+        env:
+          BOARD: ${{ matrix.board }}
+
+      # Builds and tests what nightly users run, the experimental features too
+      - name: Configure
+        run: pbl configure --board '${{ matrix.board }}' -DCONFIG_EXPERIMENTAL_FEATURES=y
+
+      - name: Build
+        run: pbl build
+
+      - name: Save the compiler cache
+        uses: ./.github/actions/ccache-save
+        with:
+          key: itest-${{ matrix.board }}
+
+      - name: Bundle
+        run: pbl bundle
+
+      - name: Store
+        uses: actions/upload-artifact@v7
+        with:
+          name: itest-build-${{ steps.artifact_board.outputs.NAME }}
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            build/CMakeCache.txt
+            build/.config
+            build/pebbleos.elf
+            build/pebbleos.hex
+            build/system_resources.pbpack
+            build/log.dict.json
+            build/generated/include/pbl/devicetree/partitions.h
+            build/normal_*.pbz
+
+  # Commit the new POT to pebbleos-translations. Weblate pulls it through the
+  # repository webhook, and its msgmerge add-on merges the template into the
+  # catalogs and commits them itself. CI never touches a catalog, so it never
+  # races with Weblate over the checkout and needs no lock.
+  sync-translation-source:
     needs: build-firmware
     if: >-
       github.repository == 'coredevices/PebbleOS' &&
@@ -165,20 +279,51 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    concurrency:
+      group: translation-source
+      cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@v8
         with:
           name: firmware-asterix
-      - name: Upload translation source to Weblate
+          path: source
+
+      - name: Create app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.TRANSLATIONS_APP_ID }}
+          private-key: ${{ secrets.TRANSLATIONS_APP_KEY }}
+          owner: coredevices
+          repositories: pebbleos-translations
+          permission-contents: write
+
+      - uses: actions/checkout@v7
+        with:
+          repository: coredevices/pebbleos-translations
+          token: ${{ steps.app-token.outputs.token }}
+          path: translations
+
+      - name: Commit and push the template
+        working-directory: translations
         env:
-          WEBLATE_SOURCE_URL: ${{ vars.WEBLATE_SOURCE_URL }}
-          WEBLATE_TOKEN: ${{ secrets.WEBLATE_TOKEN }}
+          GIT_AUTHOR_NAME: PebbleOS source CI
+          GIT_AUTHOR_EMAIL: pebbleos-source-ci@users.noreply.github.com
+          GIT_COMMITTER_NAME: PebbleOS source CI
+          GIT_COMMITTER_EMAIL: pebbleos-source-ci@users.noreply.github.com
         run: |
-          sed -i '/^"POT-Creation-Date:/d' pebbleos.pot
-          curl --silent --show-error --fail-with-body --proto '=https' \
-            --header "Authorization: Token $WEBLATE_TOKEN" \
-            --form-string 'method=source' --form 'file=@pebbleos.pot' \
-            "$WEBLATE_SOURCE_URL" | jq -e '.result == true'
+          # The creation date changes on every build; dropping it keeps
+          # unchanged sources from producing a commit.
+          sed '/^"POT-Creation-Date:/d' ../source/pebbleos.pot > pebbleos.pot
+          git add pebbleos.pot
+          if git diff --cached --quiet; then
+            echo "Translation sources are unchanged"
+            exit 0
+          fi
+          git commit --quiet \
+            --message 'chore(l10n): update translation sources' \
+            --message "From coredevices/PebbleOS@${GITHUB_SHA}."
+          git push origin HEAD:main
 
   merge-firmware:
     needs: build-firmware
@@ -214,7 +359,7 @@ jobs:
             exit 1
           fi
           mkdir merged
-          python3 tools/merge_pbz.py \
+          python3 pebble/tools/merge_pbz.py \
             --slot0-pbz "firmware-${BOARD}_slot0/normal_${BOARD}_${version}_slot0.pbz" \
             --slot1-pbz "firmware-${BOARD}_slot1/normal_${BOARD}_${version}_slot1.pbz" \
             --output "merged/normal_${BOARD}_${version}.pbz"
@@ -228,13 +373,15 @@ jobs:
           path: merged
 
   build-firmware-status:
-    needs: [changes-firmware, build-firmware, merge-firmware]
+    needs: [changes-firmware, build-firmware, build-itest, merge-firmware]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - if: >-
           needs.build-firmware.result == 'failure' ||
           needs.build-firmware.result == 'cancelled' ||
+          needs.build-itest.result == 'failure' ||
+          needs.build-itest.result == 'cancelled' ||
           needs.merge-firmware.result == 'failure' ||
           needs.merge-firmware.result == 'cancelled'
         run: exit 1
