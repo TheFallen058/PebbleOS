@@ -7,6 +7,7 @@
 
 #include "applib/ui/app_window_stack.h"
 #include "applib/ui/window.h"
+#include <applib/app_malloc.h>
 #include <pbl/kernel/malloc.h>
 
 typedef struct LauncherFolderWindowData {

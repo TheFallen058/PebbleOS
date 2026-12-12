@@ -5,6 +5,7 @@
 
 #include "app_glance_structured.h"
 
+#include <applib/app_malloc.h>
 #include <pbl/kernel/malloc.h>
 #include "resource/resource_ids.auto.h"
 #include <pbl/i18n/i18n.h>

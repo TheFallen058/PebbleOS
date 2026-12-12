@@ -177,14 +177,14 @@ bool health_util_weight_uses_imperial_units(void) {
 
 int32_t health_util_weight_dag_to_tenths(uint16_t weight_dag) {
   if (health_util_weight_uses_imperial_units()) {
-    return ROUND((int64_t)weight_dag * 100000, 453592);
+    return PBL_DIV_ROUND_CLOSEST((int64_t)weight_dag * 100000, 453592);
   }
-  return ROUND(weight_dag, 10);
+  return PBL_DIV_ROUND_CLOSEST(weight_dag, 10);
 }
 
 uint16_t health_util_weight_tenths_to_dag(int32_t weight_tenths) {
   if (health_util_weight_uses_imperial_units()) {
-    return ROUND((int64_t)weight_tenths * 453592, 100000);
+    return PBL_DIV_ROUND_CLOSEST((int64_t)weight_tenths * 453592, 100000);
   }
   return weight_tenths * 10;
 }

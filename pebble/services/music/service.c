@@ -413,6 +413,8 @@ bool music_get_output_route(uint8_t index, MusicOutputRoute *route_out) {
   }
   pbl_mutex_unlock(&s_music_ctx.mutex);
   return valid;
+}
+
 // Per-field updates (AMS) must bump the generation like music_update_now_playing does.
 static void prv_update_track_field(const char *value, size_t value_length, char *field) {
   pbl_mutex_lock(&s_music_ctx.mutex, PBL_FOREVER);

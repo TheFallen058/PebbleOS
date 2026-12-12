@@ -3,6 +3,7 @@
 
 #include "launcher_layout.h"
 
+#include <applib/app_malloc.h>
 #include <pbl/kernel/malloc.h>
 #include <pbl/kernel/assert.h>
 

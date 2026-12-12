@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Aliaksandr Karnilovich */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <pebble/services/time.h>
 #include <pbl/kernel/time.h>
 #include "weight_summary_card.h"
 

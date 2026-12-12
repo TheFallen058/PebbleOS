@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Aliaksandr Karnilovich */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <applib/app_malloc.h>
 #include <pbl/kernel/time.h>
 #include "weight_entry_window.h"
 
