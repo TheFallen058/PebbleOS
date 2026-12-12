@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Aliaksandr Karnilovich */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <shell/prefs.h>
 #include <pbl/kernel/time.h>
 #include <fake_pfs.h>
 #include "apps/system/health/data_private.h"

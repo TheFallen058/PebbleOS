@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <applib/ui/menu_layer.h>
 #include <pbl/util/math.h>
 #include <stdio.h>
 #include <string.h>

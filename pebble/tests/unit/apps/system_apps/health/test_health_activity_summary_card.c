@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <shell/prefs.h>
 #include <pbl/kernel/time.h>
 #include <pbl/util/units.h>
 #include "fake_pfs.h"

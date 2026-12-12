@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <applib/app_malloc.h>
 #include <fake_pfs.h>
 #include <pbl_test.h>
 
@@ -12,18 +13,8 @@
 
 // Stubs
 ////////////////////////////////////
-#include "stubs_analytics.h"
-#include "stubs_hexdump.h"
 #include "stubs_logging.h"
-#include "stubs_mutex.h"
-#include "stubs_passert.h"
 #include "stubs_pbl_malloc.h"
-#include "stubs_pebble_tasks.h"
-#include "stubs_prompt.h"
-#include "stubs_rand_ptr.h"
-#include "stubs_serial.h"
-#include "stubs_sleep.h"
-#include "stubs_task_wdt.h"
 
 // Fakes
 ////////////////////////////////////

@@ -57,7 +57,6 @@ pebble_unit_test(test_health_activity_summary_card
   MODULES resources graphics_bitdepth gdraw text_render png menu_layer time text_layer
   SOURCES
     pebble/apps/system/health/weight_summary_card.c
-    pebble/apps/system/health/weight_entry_window.c
     pebble/apps/system/health/weight_entry_ui.c
     pebble/apps/system/health/weight_detail_card.c
     pebble/applib/graphics/gtransform.c
@@ -372,7 +371,6 @@ pebble_unit_test(test_health_weight_card
   MODULES resources graphics_bitdepth gdraw text_render png menu_layer time text_layer
   SOURCES
     pebble/apps/system/health/weight_summary_card.c
-    pebble/apps/system/health/weight_entry_window.c
     pebble/apps/system/health/weight_entry_ui.c
     pebble/apps/system/health/weight_detail_card.c
     pebble/applib/graphics/gtransform.c
