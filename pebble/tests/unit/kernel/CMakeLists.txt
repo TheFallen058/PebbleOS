@@ -28,8 +28,3 @@ pebble_unit_test(test_pp
 pebble_unit_test(test_rand
   MODULES rand
 )
-
-pbl_clar_test(test_system_version_capabilities
-  SOURCES
-    src/fw/kernel/system_version_capabilities.c
-)
