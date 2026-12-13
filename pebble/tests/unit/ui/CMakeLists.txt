@@ -514,7 +514,9 @@ pebble_unit_test(test_selection_windows
     pebble/tests/unit/support/stubs/stubs_animation.c
     pebble/tests/unit/support/stubs/stubs_system_theme.c
     pebble/applib/ui/date_time_selection_window_private.c
+    pebble/applib/ui/picker_touch.c
     pebble/applib/ui/selection_layer.c
+    pebble/applib/ui/value_picker_layer.c
     pebble/applib/ui/text_layer.c
     pebble/applib/ui/time_range_selection_window.c
     pebble/applib/ui/time_selection_window.c

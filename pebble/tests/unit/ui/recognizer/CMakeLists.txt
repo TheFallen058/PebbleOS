@@ -78,6 +78,7 @@ pebble_unit_test(test_touch_nav
   SOURCES
     pebble/applib/graphics/gtypes.c
     pebble/applib/ui/layer.c
+    pebble/applib/ui/picker_touch.c
     pebble/applib/ui/recognizer/recognizer.c
     pebble/applib/ui/recognizer/recognizer_manager.c
     pebble/applib/ui/recognizer/pan.c
