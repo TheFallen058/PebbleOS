@@ -1,9 +1,9 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <applib/ui/animation.h>
-#include <applib/ui/animation_timing.h>
 #include <pbl_test.h>
+#include <pebble/graphics/animation/animation.h>
+#include <pebble/graphics/animation/timing.h>
 #include <pebble_asserts.h>
 
 // stubs

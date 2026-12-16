@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 #include <pebble/services/put_bytes/put_bytes.h>
-#include <system/firmware_storage.h>
+#include <pebble/system/firmware_storage.h>
 
 uint32_t fake_pb_storage_mem_get_max_size(PutBytesObjectType object_type);
 
@@ -24,3 +24,6 @@ void fake_pb_storage_mem_assert_fw_description_written(const FirmwareDescription
 #endif
 
 void fake_pb_storage_register_cb_before_write(void (*cb_before_write)(void));
+
+//! Make the next writes fail with @p err, until the next reset.
+void fake_pb_storage_mem_set_write_error(int err);

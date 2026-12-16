@@ -4,23 +4,25 @@
 #include <stdio.h>
 
 #include <pbl/kernel/assert.h>
+#include <pbl/kernel/time.h>
 #include <pbl/util/hash.h>
 #include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
-#include <applib/graphics/framebuffer.h>
-#include <applib/graphics/graphics.h>
-#include <applib/graphics/raw_image.h>
-#include <applib/ui/picker_touch.h>
-#include <applib/ui/value_picker_layer.h>
-#include <applib/ui/app_window_stack.h>
-#include <applib/ui/time_range_selection_window.h>
-#include <applib/ui/time_selection_window.h>
-#include <applib/ui/window_private.h>
-#include <apps/system/settings/notifications_private.h>
+#include <apps/system/settings/content_size.h>
 #include <pbl_test.h>
-#include <resource/resource.h>
-#include <shell/system_theme.h>
+#include <pebble/applib/graphics/context.h>
+#include <pebble/applib/graphics/framebuffer.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/graphics/draw/raw_image.h>
+#include <pebble/graphics/ui/picker_touch.h>
+#include <pebble/graphics/ui/value_picker_layer.h>
+#include <pebble/graphics/ui/window_private.h>
+#include <pebble/resource/resource.h>
+#include <pebble/shell/system_theme.h>
+#include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/time_range_selection_window.h>
+#include <pebble/ui/time_selection_window.h>
 
 // Helper Functions
 /////////////////////
@@ -37,7 +39,7 @@
 #include <fake_spi_flash.h>
 #include <stubs_app_install_manager.h>
 
-static GContext s_ctx;
+static GTextContext s_ctx;
 
 void clock_get_time_tm(struct pbl_tm *time_tm) {
   time_t t = pbl_realtime();
@@ -66,12 +68,21 @@ GBitmap *graphics_capture_frame_buffer(GContext *ctx) {
 bool graphics_release_frame_buffer(GContext *ctx, GBitmap *buffer) {
   PBL_ASSERTN(ctx);
   ctx->lock = false;
-  framebuffer_dirty_all(ctx->parent_framebuffer);
+  framebuffer_dirty_all(graphics_context_get_framebuffer(ctx));
   return true;
 }
 
+// The drawing code captures the frame buffer through these
+GBitmap *graphics_capture_frame_buffer_native(GContext *ctx) {
+  return graphics_capture_frame_buffer(ctx);
+}
+
+bool graphics_release_frame_buffer_native(GContext *ctx, GBitmap *buffer) {
+  return graphics_release_frame_buffer(ctx, buffer);
+}
+
 GContext *graphics_context_get_current_context(void) {
-  return &s_ctx;
+  return &s_ctx.gcontext;
 }
 
 // Stubs
@@ -85,7 +96,7 @@ GContext *graphics_context_get_current_context(void) {
 PBL_TEST_SETUP(selection_windows) {
   fb = malloc(sizeof(FrameBuffer));
   framebuffer_init(fb, &(GSize){PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT});
-  test_graphics_context_init(&s_ctx, fb);
+  test_gcontext_init(&s_ctx, fb);
   framebuffer_clear(fb);
 
   load_system_resources_fixture();
@@ -108,7 +119,7 @@ PBL_TEST_TEARDOWN(selection_windows) {
 typedef void (*RenderCallback)(GContext *ctx, SettingsContentSize content_size);
 
 static void prv_prepare_canvas_and_render_for_each_size(RenderCallback callback) {
-  GContext *ctx = &s_ctx;
+  GContext *ctx = &s_ctx.gcontext;
 
   const unsigned int num_columns = SettingsContentSizeCount;
 

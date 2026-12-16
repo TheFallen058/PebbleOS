@@ -6,16 +6,16 @@
 #include "util.h"
 #include "weather_app_resources.h"
 
-#include <applib/graphics/framebuffer.h>
-#include <applib/graphics/gdraw_command_private.h>
-#include <applib/graphics/gdraw_command_transforms.h>
-#include <applib/graphics/graphics.h>
-#include <applib/graphics/graphics_line.h>
-#include <applib/graphics/gtypes.h>
-#include <applib/ui/animation.h>
-#include <applib/ui/animation_interpolate.h>
-#include <applib/ui/animation_timing.h>
 #include <pbl_test.h>
+#include <pebble/applib/graphics/framebuffer.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/applib/graphics/gtypes.h>
+#include <pebble/graphics/animation/animation.h>
+#include <pebble/graphics/animation/gdraw_command_transforms.h>
+#include <pebble/graphics/animation/interpolate.h>
+#include <pebble/graphics/animation/timing.h>
+#include <pebble/graphics/draw/gdraw_command_private.h>
+#include <pebble/graphics/draw/line.h>
 
 // Stubs
 ////////////////////////////////////

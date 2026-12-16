@@ -1,15 +1,16 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <applib/graphics/framebuffer.h>
-#include <applib/graphics/gcontext.h>
-#include <applib/graphics/gtypes.h>
+#include <string.h>
+
 #include <fff.h>
-#include <kernel/events.h>
-#include <kernel/ui/modals/modal_manager.h>
 #include <pbl_test.h>
+#include <pebble/applib/graphics/framebuffer.h>
+#include <pebble/applib/graphics/gtypes.h>
+#include <pebble/graphics/draw/gcontext.h>
 #include <pebble/services/compositor/compositor.h>
 #include <pebble/services/compositor/compositor_private.h>
+#include <pebble/ui/modals/modal_manager.h>
 
 // Stubs
 ///////////////////////////////////////////////////////////
@@ -153,7 +154,7 @@ ModalProperty modal_manager_get_properties(void) {
                                     : ModalProperty_Exists;
 }
 
-GContext *kernel_ui_get_graphics_context(void) {
+GContext *system_ui_get_graphics_context(void) {
   static GContext s_context;
   return &s_context;
 }
@@ -206,18 +207,18 @@ bool compositor_display_update_in_progress(void) {
   return s_display_update_in_progress;
 }
 
-static PebbleEvent s_last_event;
-void event_put(PebbleEvent *event) {
-  s_last_event = *event;
+static bool s_render_pending;
+void app_render_request(void *data) {
 }
 
-static bool s_render_pending;
-bool process_manager_send_event_to_process(PebbleTask task, PebbleEvent *event) {
-  if (event->type == PEBBLE_RENDER_FINISHED_EVENT) {
+void app_render_finished(void *data) {
+}
+
+bool process_manager_call(PebbleTask task, pbl_work_call_fn_t callback, void *data) {
+  if (callback == app_render_finished) {
     s_render_pending = false;
     s_app_framebuffer_fetched = false;
   }
-  s_last_event = *event;
   return true;
 }
 
@@ -251,7 +252,7 @@ static const CompositorTransition s_transition_b = {
 
 static void (*s_launcher_callback)(void *data);
 static void *s_launcher_callback_data;
-void launcher_task_add_callback(void (*callback)(void *data), void *data) {
+void main_work_call(void (*callback)(void *data), void *data) {
   s_launcher_callback = callback;
   s_launcher_callback_data = data;
 }
@@ -275,8 +276,6 @@ static void prv_frozen_cb(void *data) {
 PBL_TEST_SETUP(compositor) {
   RESET_FAKE(animation_set_implementation);
   animation_set_implementation_fake.return_val = true;
-
-  s_last_event = (PebbleEvent){.type = 0};
 
   s_modal_window_present = false;
   s_modal_window_transparent = false;
@@ -768,7 +767,7 @@ PBL_TEST(compositor, cancel_modal_to_app_with_another_modal) {
 PBL_TEST(compositor, freeze_idle_display) {
   int data;
   compositor_freeze(prv_frozen_cb, &data);
-  // Nothing happens until the freeze runs on KernelMain
+  // Nothing happens until the freeze runs on Main
   pbl_test_assert_eq(s_count_frozen, 0);
   compositor_app_render_ready();
   pbl_test_assert_eq(s_count_display_update, 1);

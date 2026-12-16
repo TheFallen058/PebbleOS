@@ -2,17 +2,18 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <pbl/util/size.h>
 
-#include <applib/ui/layer.h>
-#include <applib/ui/recognizer/recognizer.h>
-#include <applib/ui/recognizer/recognizer_impl.h>
-#include <applib/ui/recognizer/recognizer_list.h>
-#include <applib/ui/recognizer/recognizer_manager.h>
-#include <applib/ui/recognizer/recognizer_private.h>
-#include <applib/ui/window.h>
 #include <pbl_test.h>
+#include <pebble/graphics/ui/layer.h>
+#include <pebble/graphics/ui/recognizer/list.h>
+#include <pebble/graphics/ui/recognizer/manager.h>
+#include <pebble/graphics/ui/recognizer/recognizer.h>
+#include <pebble/graphics/ui/window.h>
+#include <subsys/graphics/ui/recognizer/impl.h>
+#include <subsys/graphics/ui/recognizer/recognizer.h>
 
 // Stubs
 #include "test_recognizer_impl.h"

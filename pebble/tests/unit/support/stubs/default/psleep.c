@@ -3,7 +3,7 @@
 
 #include <pbl/kernel/compiler.h>
 
-#include <syscall/syscall.h>
+#include <pebble/syscalls.h>
 
 PBL_WEAK void sys_psleep(int millis) {
 }

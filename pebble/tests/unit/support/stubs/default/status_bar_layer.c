@@ -3,7 +3,8 @@
 
 #include <pbl/kernel/compiler.h>
 
-#include <applib/ui/status_bar_layer.h>
+#include <pebble/applib/ui/status_bar_layer.h>
+#include <pebble/graphics/ui/status_bar_layer.h>
 
 PBL_WEAK void status_bar_layer_render(GContext *ctx, const GRect *bounds,
                                       StatusBarLayerConfig *config) {

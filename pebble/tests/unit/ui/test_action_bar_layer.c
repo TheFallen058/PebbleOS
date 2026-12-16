@@ -3,15 +3,16 @@
 
 #include <time.h>
 
-#include <applib/graphics/gtypes.h>
-#include <applib/ui/action_bar_layer.h>
-#include <applib/ui/action_bar_layer_private.h>
-#include <applib/ui/animation.h>
-#include <applib/ui/animation_timing.h>
-#include <applib/ui/window.h>
-#include <kernel/pebble_tasks.h>
 #include <pbl_test.h>
-#include <process_management/pebble_process_md.h>
+#include <pebble/applib/graphics/gtypes.h>
+#include <pebble/applib/ui/action_bar_layer.h>
+#include <pebble/core/pebble_tasks.h>
+#include <pebble/graphics/animation/animation.h>
+#include <pebble/graphics/animation/timing.h>
+#include <pebble/graphics/ui/action_bar_layer.h>
+#include <pebble/graphics/ui/action_bar_layer_private.h>
+#include <pebble/graphics/ui/window.h>
+#include <pebble/process_management/pebble_process_md.h>
 #include <stubs_app_state.h>
 #include <stubs_compiled_with_legacy2_sdk.h>
 #include <stubs_logging.h>
@@ -167,11 +168,7 @@ void graphics_draw_bitmap_in_rect(GContext *ctx, const GBitmap *bitmap, const GR
   s_drawn_icon_rect = *rect;
 }
 
-uint16_t time_ms(time_t *tloc, uint16_t *out_ms) {
-  (void)tloc;
-  if (out_ms) {
-    *out_ms = 0;
-  }
+uint64_t graphics_get_ticks(void) {
   return 0;
 }
 
@@ -221,9 +218,9 @@ PBL_TEST(action_bar_layer, third_party_app_stays_right_when_left_handed) {
   pbl_test_assert_eq(prv_add_and_get_x(), PBL_DISPLAY_WIDTH - ACTION_BAR_WIDTH);
 }
 
-PBL_TEST(action_bar_layer, kernel_ui_moves_left_when_left_handed) {
+PBL_TEST(action_bar_layer, system_ui_moves_left_when_left_handed) {
   s_left_handed = true;
-  s_task = PebbleTask_KernelMain;
+  s_task = PebbleTask_Main;
   s_sdk_type = ProcessAppSDKType_4x;
   pbl_test_assert(!action_bar_layer_is_on_right());
   pbl_test_assert_eq(prv_add_and_get_x(), 0);

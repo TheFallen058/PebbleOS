@@ -1,179 +1,133 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <pbl_test.h>
+#include <string.h>
 
 #include <pbl/pp/endpoint.h>
+#include <pbl/pp/protocol.h>
 #include <pbl/pp/send.h>
-#include <pebble/services/process_management/app_order_storage.h>
+#include <pbl/util/size.h>
+#include <pbl/util/uuid.h>
+
+#include <fff.h>
+#include <pbl_test.h>
 #include <pebble/services/process_management/launcher_folder_storage.h>
-#include "pbl/util/uuid.h"
 
-#include "stubs_logging.h"
+extern const struct pbl_pp_endpoint pbl_pp_endpoint_0xabcd;
 
-extern void app_order_protocol_msg_callback(struct pbl_pp_session *session, const uint8_t *data,
-                                            size_t length);
+#define SESSION ((struct pbl_pp_session *)0x1234)
 
-enum {
-  AppOrderCommandOrder = 0x01,
-  AppOrderCommandFolders = 0x02,
-  AppOrderResponseSuccess = 0x01,
-  AppOrderResponseFailure = 0x02,
-  AppOrderResponseInvalid = 0x03,
-  AppOrderEndpointId = PBL_PP_ENDPOINT_APP_ORDER,
-};
+FAKE_VALUE_FUNC(int, pbl_pp_send, struct pbl_pp_session *, uint16_t, const uint8_t *, size_t,
+                uint32_t);
+FAKE_VOID_FUNC(write_uuid_list_to_file, const Uuid *, uint8_t);
+FAKE_VALUE_FUNC(bool, launcher_folder_config_is_valid, const void *, size_t);
+FAKE_VALUE_FUNC(bool, launcher_folder_storage_write, const void *, size_t);
 
-static uint8_t s_response;
-static uint8_t s_response_count;
-static uint8_t s_order_write_count;
-static uint8_t s_order_uuid_count;
-static uint8_t s_folder_write_count;
-static size_t s_folder_size;
-static bool s_folder_valid;
-static bool s_folder_write_success;
+static uint8_t s_result;
+static Uuid s_written[4];
 
-// Fakes
-////////////////////////////////////
-
-int pbl_pp_send(struct pbl_pp_session *session, uint16_t endpoint_id, const uint8_t *data,
-                            size_t length, uint32_t timeout_ms) {
-  pbl_test_assert_eq(endpoint_id, AppOrderEndpointId);
+static int prv_send(struct pbl_pp_session *session, uint16_t endpoint, const uint8_t *data,
+                    size_t length, uint32_t timeout_ms) {
+  pbl_test_assert_ptr_eq(session, SESSION);
+  pbl_test_assert_eq(endpoint, PBL_PP_ENDPOINT_APP_ORDER);
   pbl_test_assert_eq(length, 1);
-  s_response = data[0];
-  s_response_count++;
+  s_result = data[0];
   return 0;
 }
 
-void write_uuid_list_to_file(const Uuid *uuid_list, uint8_t count) {
-  s_order_write_count++;
-  s_order_uuid_count = count;
+static void prv_write(const Uuid *list, uint8_t count) {
+  pbl_test_assert_le(count, PBL_ARRAY_SIZE(s_written));
+  if (count > 0) {
+    memcpy(s_written, list, count * sizeof(Uuid));
+  }
 }
 
-bool launcher_folder_config_is_valid(const void *data, size_t size) {
-  s_folder_size = size;
-  return s_folder_valid;
-}
-
-bool launcher_folder_storage_write(const void *data, size_t size) {
-  s_folder_write_count++;
-  pbl_test_assert_eq(size, s_folder_size);
-  return s_folder_write_success;
+static void prv_receive(const uint8_t *data, size_t length) {
+  pbl_pp_endpoint_0xabcd.handler(SESSION, data, length);
 }
 
 PBL_TEST_SETUP(app_order_endpoint) {
-  s_response = 0;
-  s_response_count = 0;
-  s_order_write_count = 0;
-  s_order_uuid_count = 0;
-  s_folder_write_count = 0;
-  s_folder_size = 0;
-  s_folder_valid = true;
-  s_folder_write_success = true;
+  RESET_FAKE(pbl_pp_send);
+  RESET_FAKE(write_uuid_list_to_file);
+  RESET_FAKE(launcher_folder_config_is_valid);
+  RESET_FAKE(launcher_folder_storage_write);
+  pbl_pp_send_fake.custom_fake = prv_send;
+  write_uuid_list_to_file_fake.custom_fake = prv_write;
+  s_result = 0;
+  memset(s_written, 0, sizeof(s_written));
 }
 
-PBL_TEST_TEARDOWN(app_order_endpoint) {}
+PBL_TEST(app_order_endpoint, two_uuids) {
+  uint8_t msg[2 + 2 * UUID_SIZE] = {0x01, 2};
+  for (size_t i = 0; i < 2 * UUID_SIZE; i++) {
+    msg[2 + i] = i;
+  }
+  prv_receive(msg, sizeof(msg));
 
-// Legacy flat order, unchanged
-////////////////////////////////////
-
-PBL_TEST(app_order_endpoint, writes_legacy_order) {
-  uint8_t message[2 + (2 * UUID_SIZE)] = {AppOrderCommandOrder, 2};
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_order_write_count, 1);
-  pbl_test_assert_eq(s_order_uuid_count, 2);
-  pbl_test_assert_eq(s_response_count, 1);
-  pbl_test_assert_eq(s_response, AppOrderResponseSuccess);
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.call_count, 1);
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.arg1_val, 2);
+  pbl_test_assert_mem_eq(s_written, &msg[2], 2 * UUID_SIZE);
+  pbl_test_assert_eq(pbl_pp_send_fake.call_count, 1);
+  pbl_test_assert_eq(s_result, 0x01);
 }
 
-PBL_TEST(app_order_endpoint, writes_empty_legacy_order) {
-  const uint8_t message[] = {AppOrderCommandOrder, 0};
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_order_write_count, 1);
-  pbl_test_assert_eq(s_order_uuid_count, 0);
-  pbl_test_assert_eq(s_response, AppOrderResponseSuccess);
+PBL_TEST(app_order_endpoint, empty_list) {
+  const uint8_t msg[] = {0x01, 0};
+  prv_receive(msg, sizeof(msg));
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.call_count, 1);
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.arg1_val, 0);
+  pbl_test_assert_eq(s_result, 0x01);
 }
 
-PBL_TEST(app_order_endpoint, rejects_legacy_count_mismatch) {
-  uint8_t message[2 + UUID_SIZE] = {AppOrderCommandOrder, 2};
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_order_write_count, 0);
-  pbl_test_assert_eq(s_response_count, 1);
-  pbl_test_assert_eq(s_response, AppOrderResponseInvalid);
+PBL_TEST(app_order_endpoint, count_mismatch) {
+  uint8_t msg[2 + UUID_SIZE] = {0x01, 2};
+  prv_receive(msg, sizeof(msg));
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.call_count, 0);
+  pbl_test_assert_eq(s_result, 0x03);
 }
 
-PBL_TEST(app_order_endpoint, rejects_legacy_without_count) {
-  const uint8_t message[] = {AppOrderCommandOrder};
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_order_write_count, 0);
-  pbl_test_assert_eq(s_response, AppOrderResponseInvalid);
+PBL_TEST(app_order_endpoint, truncated) {
+  uint8_t msg[2 + UUID_SIZE] = {0x01, 1};
+  // Empty, header only part, and a partial UUID
+  prv_receive(msg, 0);
+  pbl_test_assert_eq(s_result, 0x03);
+  s_result = 0;
+  prv_receive(msg, 1);
+  pbl_test_assert_eq(s_result, 0x03);
+  s_result = 0;
+  prv_receive(msg, sizeof(msg) - 1);
+  pbl_test_assert_eq(s_result, 0x03);
+  pbl_test_assert_eq(pbl_pp_send_fake.call_count, 3);
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.call_count, 0);
 }
 
-// Folder configuration
-////////////////////////////////////
-
-PBL_TEST(app_order_endpoint, writes_folder_config) {
-  const uint8_t message[] = {AppOrderCommandFolders, LAUNCHER_FOLDER_STORAGE_VERSION, 0, 0, 0};
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_folder_size, sizeof(message) - 1);
-  pbl_test_assert_eq(s_folder_write_count, 1);
-  pbl_test_assert_eq(s_response, AppOrderResponseSuccess);
+PBL_TEST(app_order_endpoint, unknown_command) {
+  uint8_t msg[2 + UUID_SIZE] = {0x7f, 1};
+  prv_receive(msg, sizeof(msg));
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.call_count, 0);
+  pbl_test_assert_eq(s_result, 0x02);
 }
 
-PBL_TEST(app_order_endpoint, rejects_invalid_folder_config) {
-  const uint8_t message[] = {AppOrderCommandFolders, 0xff};
-  s_folder_valid = false;
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_folder_write_count, 0);
-  pbl_test_assert_eq(s_response, AppOrderResponseInvalid);
+PBL_TEST(app_order_endpoint, folder_config) {
+  const uint8_t msg[] = {0x02, LAUNCHER_FOLDER_STORAGE_VERSION, 0, 0, 0};
+  launcher_folder_config_is_valid_fake.return_val = true;
+  launcher_folder_storage_write_fake.return_val = true;
+  prv_receive(msg, sizeof(msg));
+  pbl_test_assert_eq(launcher_folder_storage_write_fake.arg1_val, sizeof(msg) - 1);
+  pbl_test_assert_eq(write_uuid_list_to_file_fake.call_count, 0);
+  pbl_test_assert_eq(s_result, 0x01);
 }
 
-PBL_TEST(app_order_endpoint, reports_folder_write_failure) {
-  const uint8_t message[] = {AppOrderCommandFolders, LAUNCHER_FOLDER_STORAGE_VERSION, 0, 0, 0};
-  s_folder_write_success = false;
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_folder_write_count, 1);
-  pbl_test_assert_eq(s_response, AppOrderResponseFailure);
+PBL_TEST(app_order_endpoint, invalid_folder_config) {
+  const uint8_t msg[] = {0x02, 0xff};
+  prv_receive(msg, sizeof(msg));
+  pbl_test_assert_eq(launcher_folder_storage_write_fake.call_count, 0);
+  pbl_test_assert_eq(s_result, 0x03);
 }
 
-PBL_TEST(app_order_endpoint, folder_message_does_not_touch_the_flat_order) {
-  const uint8_t message[] = {AppOrderCommandFolders, LAUNCHER_FOLDER_STORAGE_VERSION, 0, 0, 0};
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_order_write_count, 0);
-}
-
-// Malformed input
-////////////////////////////////////
-
-PBL_TEST(app_order_endpoint, rejects_empty_message) {
-  app_order_protocol_msg_callback(NULL, NULL, 0);
-
-  pbl_test_assert_eq(s_response_count, 1);
-  pbl_test_assert_eq(s_response, AppOrderResponseInvalid);
-}
-
-PBL_TEST(app_order_endpoint, rejects_unknown_command) {
-  const uint8_t message[] = {0xff};
-
-  app_order_protocol_msg_callback(NULL, message, sizeof(message));
-
-  pbl_test_assert_eq(s_response_count, 1);
-  pbl_test_assert_eq(s_response, AppOrderResponseFailure);
-  pbl_test_assert_eq(s_order_write_count, 0);
-  pbl_test_assert_eq(s_folder_write_count, 0);
+PBL_TEST(app_order_endpoint, folder_write_failure) {
+  const uint8_t msg[] = {0x02, LAUNCHER_FOLDER_STORAGE_VERSION, 0, 0, 0};
+  launcher_folder_config_is_valid_fake.return_val = true;
+  prv_receive(msg, sizeof(msg));
+  pbl_test_assert_eq(s_result, 0x02);
 }

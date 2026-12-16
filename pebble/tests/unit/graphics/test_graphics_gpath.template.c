@@ -3,11 +3,11 @@
 
 #include <pbl_test.h>
 
-#include <applib/graphics/gtypes.h>
-#include <applib/graphics/graphics.h>
-#include <applib/graphics/gpath.h>
+#include <pebble/applib/graphics/gtypes.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/graphics/draw/gpath.h>
 #include <pbl/util/trig.h>
-#include <applib/ui/ui.h>
+#include <pebble/ui/ui.h>
 
 #include <string.h>
 

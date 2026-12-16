@@ -6,13 +6,13 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <applib/graphics/1_bit/framebuffer.h>
-#include <applib/graphics/bitblt.h>
-#include <applib/graphics/bitblt_private.h>
-#include <applib/graphics/graphics.h>
-#include <applib/graphics/graphics_private.h>
-#include <applib/graphics/gtypes.h>
+#include <bitblt.h>
 #include <pbl_test.h>
+#include <pebble/applib/graphics/1_bit/framebuffer.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/applib/graphics/gtypes.h>
+#include <pebble/graphics/draw/bitblt.h>
+#include <pebble/graphics/draw/private.h>
 
 // Stubs
 ////////////////////////////////////

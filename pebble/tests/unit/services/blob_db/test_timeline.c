@@ -9,11 +9,11 @@
 #include <pbl/util/uuid.h>
 
 #include <pbl_test.h>
+#include <pebble/process_management/pebble_process_md.h>
 #include <pebble/services/blob_db/pin_db.h>
 #include <pebble/services/notifications/notifications.h>
 #include <pebble/services/phone_call_util.h>
 #include <pebble/services/timeline/timeline.h>
-#include <process_management/pebble_process_md.h>
 
 // Fixture
 ////////////////////////////////////////////////////////////////
@@ -63,7 +63,7 @@ const PebbleProcessMd *timeline_get_app_info(void) {
   return nullptr;
 }
 
-void launcher_task_add_callback(void *data) {
+void main_work_call(void *data) {
 }
 
 void timeline_pin_window_push_modal(TimelineItem *item) {

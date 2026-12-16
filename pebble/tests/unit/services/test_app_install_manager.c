@@ -7,20 +7,22 @@
 #include <pbl/util/build_id.h>
 #include <pbl/util/units.h>
 
-#include <apps/system_app_ids.h>
 #include <pbl_test.h>
+#include <pebble/apps/system_app_ids.h>
+#include <pebble/process_management/app_install_manager.h>
+#include <pebble/process_management/pebble_process_info.h>
+#include <pebble/process_management/pebble_process_md.h>
+#include <pebble/resource/resource.h>
+#include <pebble/resource/resource_storage.h>
+#include <pebble/resource/resource_storage_file.h>
 #include <pebble/services/app_cache.h>
 #include <pebble/services/app_session.h>
 #include <pebble/services/blob_db/app_db.h>
 #include <pebble/services/process_management/app_storage.h>
+#include <pebble/services/put_bytes/put_bytes.h>
 #include <pebble/services/time.h>
+#include <pebble/services/timeline/item.h>
 #include <pebble_asserts.h>
-#include <process_management/app_install_manager.h>
-#include <process_management/pebble_process_info.h>
-#include <process_management/pebble_process_md.h>
-#include <resource/resource.h>
-#include <resource/resource_storage.h>
-#include <resource/resource_storage_file.h>
 #include <support/fixtures/load_test_resources.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -75,7 +77,7 @@ uint32_t time_get_uptime_seconds(void) {
   return pbl_realtime();
 }
 
-void launcher_task_add_callback(void (*callback)(void *data), void *data) {
+void main_work_call(void (*callback)(void *data), void *data) {
   callback(data);
 }
 

@@ -5,8 +5,9 @@
 
 #include <pbl/kernel/compiler.h>
 
-#include <process_management/pebble_process_md.h>
-#include <shell/system_theme.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/process_management/pebble_process_md.h>
+#include <pebble/shell/system_theme.h>
 
 const char *PBL_WEAK system_theme_get_font_key(TextStyleFont font) {
   return nullptr;
@@ -60,3 +61,5 @@ PreferredContentSize PBL_WEAK
 system_theme_convert_host_content_size_to_runtime_platform(PreferredContentSize size) {
   return size;
 }
+
+PBL_WEAK struct pbl_wire_channel dark_mode_chan;

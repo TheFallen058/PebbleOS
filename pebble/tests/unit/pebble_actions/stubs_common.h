@@ -10,7 +10,7 @@
 #include <pbl/fs/fs.h>
 #include <pbl/util/size.h>
 
-#include <applib/ui/action_menu_window_private.h>
+#include <pebble/graphics/ui/action_menu_window_private.h>
 #include <pebble/services/blob_db/ios_notif_pref_db.h>
 #include <pebble/services/blob_db/sync.h>
 #include <pebble/services/phone_call_util.h>
@@ -45,14 +45,6 @@ void pbl_pp_session_set_responsiveness(struct pbl_pp_session *session,
   return;
 }
 
-void *event_service_claim_buffer(PebbleEvent *e) {
-  return nullptr;
-}
-
-void event_service_free_claimed_buffer(void *ref) {
-  return;
-}
-
 void timeline_resources_get_id(const TimelineResourceInfo *timeline_res, TimelineResourceSize size,
                                AppResourceInfo *res_info) {
   return;
@@ -81,10 +73,10 @@ PreferredContentSize alerts_preferences_get_notification_content_size(void) {
 static TimelineItemActionSource s_current_timeline_action_source =
     TimelineItemActionSourceModalNotification;
 
-TimelineItemActionSource kernel_ui_get_current_timeline_item_action_source(void) {
+TimelineItemActionSource system_ui_get_current_timeline_item_action_source(void) {
   return s_current_timeline_action_source;
 }
 
-void kernel_ui_set_current_timeline_item_action_source(TimelineItemActionSource current_source) {
+void system_ui_set_current_timeline_item_action_source(TimelineItemActionSource current_source) {
   s_current_timeline_action_source = current_source;
 }

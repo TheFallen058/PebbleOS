@@ -26,7 +26,10 @@ config FW_FLASH_SIZE
 config SENSOR_ACCEL
     default y
 
-config VIBE
+config HAPTICS
+    default y
+
+config HAPTICS_PLAYER
     default y
 
 config ALS
@@ -131,6 +134,41 @@ config DISPLAY_QEMU_HEIGHT
     default PLATFORM_DISPLAY_HEIGHT
     depends on DISPLAY_QEMU
 
+config GRAPHICS_DISPLAY_WIDTH
+    default PLATFORM_DISPLAY_WIDTH
+
+config GRAPHICS_DISPLAY_HEIGHT
+    default PLATFORM_DISPLAY_HEIGHT
+
+config GRAPHICS_DISPLAY_ROUND
+    default PLATFORM_ROUND
+
+choice GRAPHICS_DRAW_FORMAT
+    default GRAPHICS_DRAW_FORMAT_1BIT if !PLATFORM_COLOR
+endchoice
+
+config GRAPHICS_DRAW_FORMAT_8BIT_CIRCULAR
+    default PLATFORM_ROUND
+
+config GRAPHICS_TEXT_MAX_GLYPH_SIZE
+    default PLATFORM_MAX_FONT_GLYPH_SIZE
+
+# One per language pack
+config GRAPHICS_TEXT_EXTRA_FONTS
+    default 4
+
+config GRAPHICS_UI_ACTION_MENU_FADES
+    default y if SYSTEM_RESOURCES_PACK
+
+config GRAPHICS_UI_ACTION_MENU_GLYPH_GRID
+    default y if SYSTEM_RESOURCES_PACK
+
+config GRAPHICS_ANIMATION_FRAME_INTERVAL_MS
+    default PLATFORM_ANIMATION_FRAME_INTERVAL_MS
+
+config GRAPHICS_ANIMATION_RENDER_INTERVAL_MS
+    default PLATFORM_ANIMATION_RENDER_INTERVAL_MS
+
 choice DISPLAY_QEMU_FORMAT
     default DISPLAY_QEMU_FORMAT_MONO if !PLATFORM_COLOR
     default DISPLAY_QEMU_FORMAT_XRGB2222
@@ -171,6 +209,7 @@ config DISPLAY_SDL_ROUND
 
 config RESOURCES_BOARD
     string
+    default "qemu_basalt" if (BOARD_NATIVE || BOARD_QEMU_PEBBLE) && PLATFORM_BASALT
     default "qemu_emery" if (BOARD_NATIVE || BOARD_QEMU_PEBBLE) && PLATFORM_EMERY
     default "qemu_flint" if (BOARD_NATIVE || BOARD_QEMU_PEBBLE) && PLATFORM_FLINT
     default "qemu_gabbro" if (BOARD_NATIVE || BOARD_QEMU_PEBBLE) && PLATFORM_GABBRO
@@ -242,11 +281,11 @@ config SCREEN_COLOR_DEPTH_BITS
     default 8 if PLATFORM_COLOR
     default 1
 
-rsource "apps/Kconfig"
-rsource "kernel/Kconfig"
-rsource "mfg/Kconfig"
-rsource "samsa/Kconfig"
-rsource "services/Kconfig"
+rsource "src/apps/Kconfig"
+rsource "src/core/Kconfig"
+rsource "src/mfg/Kconfig"
+rsource "src/samsa/Kconfig"
+rsource "src/services/Kconfig"
 rsource "subsys/Kconfig"
 
 config REBOOT_REASON_RETAINED_OFFSET
@@ -315,6 +354,14 @@ config BACKLIGHT_STANDARD_INTENSITY
       Logical brightness used by the Standard backlight preset and fresh
       shell preferences. The light service scales it to the board hardware
       maximum. Saved brightness preferences take precedence.
+
+config BACKLIGHT_BATTERY_SAVER_INTENSITY
+    int "Battery Saver backlight preset intensity (%)"
+    range 1 100
+    default 25
+    help
+      Logical brightness cap applied when selecting Battery Saver.
+      The light service scales this to the board hardware maximum.
 
 config DYNAMIC_BACKLIGHT
     bool "Dynamic backlight"

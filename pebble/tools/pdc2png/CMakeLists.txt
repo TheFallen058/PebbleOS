@@ -12,25 +12,30 @@ add_executable(pdc2png
   ${PBL_BASE}/third_party/uzlib/uzlib/src/tinflate.c
   ${PBL_BASE}/third_party/uzlib/uzlib/src/adler32.c
   ${PBL_BASE}/third_party/uzlib/uzlib/src/crc32.c
-  ${PBL_BASE}/pebble/applib/graphics/8_bit/bitblt_private.c
-  ${PBL_BASE}/pebble/applib/graphics/8_bit/framebuffer.c
-  ${PBL_BASE}/pebble/applib/graphics/bitblt.c
-  ${PBL_BASE}/pebble/applib/graphics/framebuffer.c
-  ${PBL_BASE}/pebble/applib/graphics/gbitmap.c
-  ${PBL_BASE}/pebble/applib/graphics/gbitmap_png.c
-  ${PBL_BASE}/pebble/applib/graphics/gcolor_definitions.c
-  ${PBL_BASE}/pebble/applib/graphics/gdraw_command.c
-  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_frame.c
-  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_image.c
-  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_list.c
-  ${PBL_BASE}/pebble/applib/graphics/gdraw_command_sequence.c
-  ${PBL_BASE}/pebble/applib/graphics/gpath.c
-  ${PBL_BASE}/pebble/applib/graphics/graphics.c
-  ${PBL_BASE}/pebble/applib/graphics/graphics_circle.c
-  ${PBL_BASE}/pebble/applib/graphics/graphics_line.c
-  ${PBL_BASE}/pebble/applib/graphics/graphics_private.c
-  ${PBL_BASE}/pebble/applib/graphics/graphics_private_raw.c
-  ${PBL_BASE}/pebble/applib/graphics/gtypes.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/8_bit/bitblt_private.c
+  ${PBL_BASE}/pebble/src/applib/graphics/8_bit/framebuffer.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/bitblt.c
+  ${PBL_BASE}/pebble/src/applib/graphics/framebuffer.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gbitmap.c
+  ${PBL_BASE}/pebble/src/applib/graphics/gbitmap_sdk.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gbitmap_png.c
+  ${PBL_BASE}/pebble/src/applib/graphics/gbitmap_png_sdk.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gcolor_definitions.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gdraw_command.c
+  ${PBL_BASE}/pebble/src/applib/graphics/gdraw_command_sdk.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gdraw_command_frame.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gdraw_command_image.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gdraw_command_list.c
+  ${PBL_BASE}/pebble/subsys/graphics/animation/gdraw_command_sequence.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gpath.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/graphics.c
+  ${PBL_BASE}/pebble/src/applib/graphics/context_sdk.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/bitmap.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/circle.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/line.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/private.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/private_raw.c
+  ${PBL_BASE}/pebble/subsys/graphics/draw/gtypes.c
   ${PBL_BASE}/lib/util/gmtime.c
   ${PBL_BASE}/lib/util/keyed_circular_cache.c
   ${PBL_BASE}/lib/util/math.c
@@ -38,6 +43,9 @@ add_executable(pdc2png
   ${PBL_BASE}/lib/util/time.c
   ${PBL_BASE}/lib/util/trig.c
   ${PBL_BASE}/pebble/tests/unit/support/stubs/default/app_state.c
+  ${PBL_BASE}/pebble/tests/unit/support/stubs/default/pebble_tasks.c
+  ${PBL_BASE}/pebble/tests/unit/support/stubs/default/graphics_alloc.c
+  ${PBL_BASE}/pebble/tests/unit/support/stubs/default/graphics_resource.c
   ${PBL_BASE}/pebble/tests/unit/support/stubs/default/applib_resource.c
   ${PBL_BASE}/tests/unit/support/stubs/default/heap.c
   ${PBL_BASE}/tests/unit/support/stubs/default/logging.c
@@ -62,7 +70,6 @@ target_include_directories(pdc2png PRIVATE
   ${PBL_BASE}/kernel/arch/posix/include
   ${PBL_BASE}/subsys
   ${PBL_BASE}/pebble/include
-  ${PBL_BASE}/pebble
 )
 
 # pdc2png resolves pbi2png against its own directory, so it gets a copy.
@@ -75,8 +82,21 @@ target_compile_definitions(pdc2png PRIVATE
   UNITTEST
   CONFIG_SCREEN_COLOR_DEPTH_BITS=8
   CONFIG_PLATFORM_COLOR=1
+  CONFIG_GRAPHICS_DRAW_FORMAT_8BIT=1
   CONFIG_PLATFORM_DISPLAY_WIDTH=144
   CONFIG_PLATFORM_DISPLAY_HEIGHT=168
+  CONFIG_GRAPHICS=1
+  CONFIG_GRAPHICS_DRAW=1
+  CONFIG_GRAPHICS_FONTS=1
+  CONFIG_GRAPHICS_TEXT=1
+  CONFIG_GRAPHICS_ANIMATION=1
+  CONFIG_GRAPHICS_UI=1
+  CONFIG_GRAPHICS_TEXT_EXTRA_FONTS=4
+  CONFIG_GRAPHICS_DISPLAY_WIDTH=144
+  CONFIG_GRAPHICS_DISPLAY_HEIGHT=168
+  CONFIG_GRAPHICS_TEXT_MAX_GLYPH_SIZE=512
+  CONFIG_GRAPHICS_ANIMATION_FRAME_INTERVAL_MS=33
+  CONFIG_GRAPHICS_ANIMATION_RENDER_INTERVAL_MS=33
   CONFIG_PLATFORM_MAX_FONT_GLYPH_SIZE=512
   CONFIG_BOARD_OBELIX=1
   CONFIG_PLATFORM_EMERY=1

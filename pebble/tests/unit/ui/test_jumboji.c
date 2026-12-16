@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include <pbl/util/size.h>
+#include <pbl/util/utf8_string.h>
 
 #include <pbl_test.h>
 #include <pebble/services/timeline/notification_jumboji_table.h>
@@ -11,7 +12,7 @@
 
 // Stubs
 /////////////////////
-#include <shell/system_theme.h>
+#include <pebble/shell/system_theme.h>
 
 // Not in stubs_graphics.h: test_bitmap_layer.c defines its own.
 void graphics_draw_bitmap_in_rect(GContext *ctx, const GBitmap *src_bitmap, const GRect *rect) {

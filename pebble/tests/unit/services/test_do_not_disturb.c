@@ -10,12 +10,11 @@
 #include <pbl/kernel/work.h>
 #include <pbl/settings/settings.h>
 
-#include <applib/ui/action_toggle.h>
-#include <kernel/events.h>
 #include <pbl_test.h>
+#include <pebble/resource/resource.h>
 #include <pebble/services/notifications/alerts_preferences_private.h>
 #include <pebble/services/notifications/do_not_disturb.h>
-#include <resource/resource.h>
+#include <pebble/ui/action_toggle.h>
 
 // Stubs
 #include <pbl/util/size.h>
@@ -38,8 +37,8 @@ bool pbl_sys_work_call(pbl_work_call_fn_t cb, void *data) {
   return true;
 }
 
-void event_put(PebbleEvent *event) {
-  if (event->type == PEBBLE_DO_NOT_DISTURB_EVENT) {
+void pbl_wire_publish(struct pbl_wire_channel *subscribers, void *data) {
+  if (subscribers == &do_not_disturb_chan) {
     s_num_dnd_events_put++;
   }
 }

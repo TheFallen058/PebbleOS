@@ -5,23 +5,25 @@
 // transitions) the kernel recognizer manager follows the focus, and the kernel touch dispatcher is
 // gated on a focused modal so app gestures never tick the kernel twin.
 
-#include <applib/battery_state_service_private.h>
-#include <applib/connection_service_private.h>
-#include <applib/tick_timer_service_private.h>
-#include <applib/touch_service_private.h>
-#include <applib/ui/app_window_stack.h>
-#include <applib/ui/recognizer/recognizer_manager.h>
-#include <applib/ui/recognizer/touch_nav.h>
-#include <applib/ui/window.h>
-#include <applib/ui/window_manager.h>
-#include <applib/ui/window_private.h>
-#include <applib/ui/window_stack.h>
-#include <applib/ui/window_stack_private.h>
 #include <fff.h>
-#include <kernel/ui/modals/modal_manager.h>
 #include <pbl_test.h>
-#include <pebble/services/touch/touch_event.h>
-#include <shell/system_theme.h>
+#include <pebble/applib/battery_state_service_private.h>
+#include <pebble/applib/connection_service_private.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/applib/tick_timer_service_private.h>
+#include <pebble/applib/touch_service_private.h>
+#include <pebble/graphics/ui/recognizer/manager.h>
+#include <pebble/graphics/ui/recognizer/touch_nav.h>
+#include <pebble/graphics/ui/touch_event.h>
+#include <pebble/graphics/ui/window.h>
+#include <pebble/graphics/ui/window_private.h>
+#include <pebble/graphics/ui/window_stack.h>
+#include <pebble/graphics/ui/window_stack_private.h>
+#include <pebble/services/compositor/compositor.h>
+#include <pebble/shell/system_theme.h>
+#include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/modals/modal_manager.h>
+#include <pebble/ui/window_manager.h>
 
 // Stubs
 ////////////////////////////////////
@@ -36,7 +38,6 @@
 #include <string.h>
 
 #include <fake_animation.h>
-#include <fake_events.h>
 #include <fake_pbl_malloc.h>
 #include <fake_pebble_tasks.h>
 #include <fake_rtc.h>
@@ -62,7 +63,7 @@ void tick_timer_service_state_init(TickTimerServiceState *state) {
 void framebuffer_clear(FrameBuffer *f) {
 }
 
-void launcher_task_add_callback(void (*callback)(void *data), void *data) {
+void main_work_call(void (*callback)(void *data), void *data) {
   callback(data);
 }
 
@@ -221,14 +222,14 @@ PBL_TEST_SETUP(modal_touch_nav) {
 
   modal_manager_reset();
 
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 }
 
 PBL_TEST_TEARDOWN(modal_touch_nav) {
   stub_pebble_tasks_set_current(PebbleTask_App);
   app_window_stack_pop_all(false);
 
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
   modal_manager_pop_all();
   modal_manager_event_loop_upkeep();
 
@@ -251,7 +252,7 @@ PBL_TEST(modal_touch_nav, app_and_modal_managers_are_separate) {
   pbl_test_assert_ptr_eq(window_get_recognizer_manager(app_window),
                          app_state_get_recognizer_manager());
 
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
   Window *modal_window = prv_make_window();
   window_stack_push(modal_manager_get_window_stack(ModalPriorityGeneric), modal_window, false);
   pbl_test_assert_ptr_eq(window_get_recognizer_manager(modal_window),

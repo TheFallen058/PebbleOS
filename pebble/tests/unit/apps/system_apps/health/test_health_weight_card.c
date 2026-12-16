@@ -1,22 +1,24 @@
 /* SPDX-FileCopyrightText: 2026 Aliaksandr Karnilovich */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <shell/prefs.h>
-#include <pbl/kernel/time.h>
-#include <fake_pfs.h>
-#include "apps/system/health/data_private.h"
+#include "apps/system/health/data.h"
 #include "apps/system/health/weight_detail_card.h"
 #include "apps/system/health/weight_entry_ui.h"
 #include "apps/system/health/weight_entry_window.h"
 #include "apps/system/health/weight_summary_card.h"
-
 #include "test_health_app_includes.h"
 
-static GContext s_ctx;
+#include <pbl/kernel/time.h>
+
+#include <fake_pfs.h>
+#include <pebble/applib/graphics/fonts.h>
+#include <pebble/shell/prefs.h>
+
+static GTextContext s_ctx;
 static FrameBuffer s_fb;
 
 GContext *graphics_context_get_current_context(void) {
-  return &s_ctx;
+  return &s_ctx.gcontext;
 }
 
 void health_weight_entry_window_push(uint16_t initial_weight_dag,
@@ -33,8 +35,8 @@ PBL_TEST_SETUP(health_weight_card) {
 
   framebuffer_init(&s_fb, &(GSize){PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT});
   framebuffer_clear(&s_fb);
-  graphics_context_init(&s_ctx, &s_fb, GContextInitializationMode_App);
-  s_app_state_get_graphics_context = &s_ctx;
+  graphics_text_context_init(&s_ctx, &s_fb, GContextInitializationMode_App);
+  s_app_state_get_graphics_context = &s_ctx.gcontext;
 
   fake_spi_flash_init(0, 0x1000000);
   fake_pfs_mount();
@@ -65,7 +67,7 @@ static void prv_render_summary(HealthData *health_data) {
   layer_add_child(window_layer, card_layer);
   window_set_background_color(&window, health_weight_summary_card_get_bg_color(card_layer));
   window_set_on_screen(&window, true, true);
-  window_render(&window, &s_ctx);
+  window_render(&window, &s_ctx.gcontext);
   health_weight_summary_card_destroy(card_layer);
   window_deinit(&window);
 }
@@ -73,14 +75,14 @@ static void prv_render_summary(HealthData *health_data) {
 static void prv_render_detail(HealthData *health_data) {
   Window *window = health_weight_detail_card_create(health_data);
   window_set_on_screen(window, true, true);
-  window_render(window, &s_ctx);
+  window_render(window, &s_ctx.gcontext);
   window_set_on_screen(window, false, false);
   health_weight_detail_card_destroy(window);
 }
 
 PBL_TEST(health_weight_card, profile_only) {
   prv_render_summary(&(HealthData){.profile_weight_dag = 7730});
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_weight_card, latest_entry) {
@@ -90,24 +92,24 @@ PBL_TEST(health_weight_card, latest_entry) {
     .weight_sample_count = 1,
   };
   prv_render_summary(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_weight_card, entry_metric) {
-  health_weight_entry_ui_draw(&s_ctx, &s_ctx.dest_bitmap.bounds, 773, 300, 2000, "ADD WEIGHT",
-                              "kg", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  health_weight_entry_ui_draw(&s_ctx.gcontext, &s_ctx.gcontext.dest_bitmap.bounds, 773, 300, 2000,
+                              "ADD WEIGHT", "kg", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_weight_card, entry_imperial) {
-  health_weight_entry_ui_draw(&s_ctx, &s_ctx.dest_bitmap.bounds, 1704, 661, 4409, "ADD WEIGHT",
-                              "lb", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  health_weight_entry_ui_draw(&s_ctx.gcontext, &s_ctx.gcontext.dest_bitmap.bounds, 1704, 661, 4409,
+                              "ADD WEIGHT", "lb", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_weight_card, detail_empty) {
   prv_render_detail(&(HealthData){.profile_weight_dag = 7730});
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_weight_card, history) {
@@ -125,5 +127,5 @@ PBL_TEST(health_weight_card, history) {
     .weight_sample_count = 7,
   };
   prv_render_detail(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }

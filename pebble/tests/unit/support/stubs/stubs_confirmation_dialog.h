@@ -4,8 +4,8 @@
 
 #pragma once
 
-#include "applib/ui/dialogs/actionable_dialog.h"
-#include "applib/ui/dialogs/confirmation_dialog.h"
+#include <pebble/ui/dialogs/actionable_dialog.h>
+#include <pebble/ui/dialogs/confirmation_dialog.h>
 
 static void *s_confirmation_dialog_user_data;
 

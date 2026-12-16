@@ -5,17 +5,19 @@
 
 #include <string.h>
 
-#include <applib/graphics/gdraw_command.h>
-#include <applib/graphics/gdraw_command_image.h>
-#include <applib/graphics/gdraw_command_list.h>
-#include <applib/graphics/gdraw_command_private.h>
-#include <applib/graphics/gpath.h>
-#include <applib/graphics/graphics.h>
-#include <applib/graphics/graphics_line.h>
-#include <applib/graphics/gtypes.h>
 #include <fake_pbl_malloc.h>
 #include <fake_resource_syscalls.h>
 #include <pbl_test.h>
+#include <pebble/applib/graphics/gdraw_command.h>
+#include <pebble/applib/graphics/gdraw_command_image.h>
+#include <pebble/applib/graphics/gdraw_command_sequence.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/applib/graphics/gtypes.h>
+#include <pebble/graphics/animation/gdraw_command_sequence.h>
+#include <pebble/graphics/draw/gdraw_command_list.h>
+#include <pebble/graphics/draw/gdraw_command_private.h>
+#include <pebble/graphics/draw/gpath.h>
+#include <pebble/graphics/draw/line.h>
 
 // Stubs
 void graphics_draw_circle(GContext *ctx, GPoint p, uint16_t radius) {

@@ -7,12 +7,12 @@
 
 #include <pbl/util/trig.h>
 
-#include <applib/graphics/framebuffer.h>
-#include <applib/graphics/graphics.h>
-#include <applib/graphics/gtypes.h>
-#include <applib/ui/layer.h>
-#include <applib/ui/window_private.h>
 #include <pbl_test.h>
+#include <pebble/applib/graphics/framebuffer.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/applib/graphics/gtypes.h>
+#include <pebble/graphics/ui/layer.h>
+#include <pebble/graphics/ui/window_private.h>
 
 // Helper Functions
 ////////////////////////////////////
@@ -38,9 +38,9 @@ static GBitmap *test_image_color;
 static FrameBuffer *fb = nullptr;
 
 #if CONFIG_SCREEN_COLOR_DEPTH_BITS == 1
-extern bool get_bitmap_bit(GBitmap *bmp, int x, int y);
+extern bool get_bitmap_bit(const GBitmap *bmp, int x, int y);
 #elif CONFIG_SCREEN_COLOR_DEPTH_BITS == 8
-extern GColor get_bitmap_color(GBitmap *bmp, int x, int y);
+extern GColor get_bitmap_color(const GBitmap *bmp, int x, int y);
 #endif
 
 PBL_TEST_SETUP(graphics_draw_rotated_bitmap) {

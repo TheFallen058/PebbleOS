@@ -6,23 +6,34 @@ on PebbleOS. It is built like any other application (see
 PebbleOS:
 
 Services
-: `pebble/services`, the watch's features: they own shared resources, persist state, talk to
+: `pebble/src/services`, the watch's features: they own shared resources, persist state, talk to
   the phone and feed events to apps.
 
 Application framework
-: `pebble/applib` is the API watch apps are written against, from windows
+: `pebble/src/applib` is the API watch apps are written against, from windows
   and layers to graphics and text. Its exported part is the
   {doc}`Application SDK <../sdk/index>`.
 
 Watch apps
 : System apps (launcher, settings, notifications, health, …) are built
-  into the firmware from `pebble/apps`; third-party watchfaces, apps and
+  into the firmware from `pebble/src/apps`; third-party watchfaces, apps and
   background workers are installed from the phone. They run unprivileged;
   {doc}`../sdk/how_it_works` describes the boundary.
 
-Its main thread runs the event loop: services and drivers post events to
-it, and it forwards what concerns the app to the app's own thread. Only one
-app and one worker run at a time.
+Its code is under `pebble/src/`. Next to it are its configuration
+(`Kconfig`, `prj*.conf`, `boards/`), its headers (`include/pebble/`), and its
+`resources/`, `sdk/`, `tools/` and `tests/`.
+
+A header used outside its own directory lives in `include/pebble/`, at the
+path of its sources, and is included as `<pebble/...>`: `include/` is the
+only include root in the firmware's tree, next to the build directory for
+generated headers. Headers private to a directory stay next to
+its sources and are included by relative path.
+
+Its main thread serves a work queue: services and drivers queue calls to
+it, and publish what changes on channels that the code on each thread,
+the app's included, subscribes to. Only one app and one worker run at a
+time.
 
 It builds in two variants: **normal**, the full firmware, and **recovery
 (PRF)**, a minimal one kept in its own slot, from which the phone can

@@ -4,7 +4,7 @@
 #include <fake_pfs.h>
 #include <pbl_test.h>
 
-#include "apps/system/launcher/default/launcher_layout.h"
+#include <pebble/apps/system/launcher/default/launcher_layout.h>
 #include <pbl/fs/fs.h>
 #include "pbl/util/size.h"
 

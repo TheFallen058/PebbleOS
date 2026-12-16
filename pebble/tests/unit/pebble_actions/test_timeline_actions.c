@@ -49,7 +49,7 @@ static struct {
 } s_launcher_callbacks[MAX_LAUNCHER_CALLBACKS];
 static int s_num_launcher_callbacks;
 
-void launcher_task_add_callback(void (*callback)(void *data), void *data) {
+void main_work_call(void (*callback)(void *data), void *data) {
   pbl_test_assert(s_num_launcher_callbacks < MAX_LAUNCHER_CALLBACKS);
   s_launcher_callbacks[s_num_launcher_callbacks].callback = callback;
   s_launcher_callbacks[s_num_launcher_callbacks].data = data;
@@ -196,7 +196,7 @@ PBL_TEST(timeline_actions, displayed_item_needs_phone_support) {
   pbl_test_assert(!s_sent_action);
 }
 
-// Dismiss all sends one dismiss at a time from the background work queue, never from KernelMain.
+// Dismiss all sends one dismiss at a time from the background work queue, never from Main.
 PBL_TEST(timeline_actions, dismiss_all_sends_from_sys_work) {
   NotificationInfo notifications[3];
   for (unsigned int i = 0U; i < PBL_ARRAY_SIZE(notifications); i++) {

@@ -10,7 +10,7 @@
 
 #include <fake_pebble_tasks.h>
 #include <pbl_test.h>
-#include <stubs_syscall_internal.h>
+#include <stubs_kernel_syscall.h>
 
 // Fakes
 ///////////////////////////////////////////////////////////
@@ -148,7 +148,7 @@ PBL_TEST_SETUP(syscall_define) {
   s_elevated = false;
   s_handler_arg = nullptr;
   s_handler_calls = 0;
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 }
 
 PBL_TEST(syscall_define, kernel_callers_skip_checks) {

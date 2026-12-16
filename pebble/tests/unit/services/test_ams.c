@@ -15,7 +15,6 @@
 // Stubs & Fakes
 ///////////////////////////////////////////////////////////
 
-#include <fake_events.h>
 #include <fake_gattc_service.h>
 #include <fake_pbl_malloc.h>
 #include <fake_pebble_tasks.h>
@@ -35,30 +34,37 @@ void pbl_bt_responsiveness_request(uint16_t conn_handle, struct pbl_bt_responsiv
 
 #define CONN_HANDLE 1
 
-//! When set, callbacks for KernelMain wait for prv_process_launcher_task_callback().
+//! When set, callbacks for Main wait for prv_process_launcher_task_callback().
 static bool s_defer_launcher_task_callbacks;
-static void (*s_launcher_task_callback)(void *data);
-static void *s_launcher_task_callback_data;
+#define MAX_DEFERRED_CALLS 8
+static struct {
+  void (*callback)(void *data);
+  void *data;
+} s_deferred_calls[MAX_DEFERRED_CALLS];
+static int s_num_deferred_calls;
 
-void launcher_task_add_callback(void (*callback)(void *data), void *data) {
+void main_work_call(void (*callback)(void *data), void *data) {
   if (!s_defer_launcher_task_callbacks) {
     callback(data);
     return;
   }
 
-  // Simple fake, can only handle one call
-  pbl_test_assert_ptr_eq(s_launcher_task_callback, nullptr);
-
-  s_launcher_task_callback = callback;
-  s_launcher_task_callback_data = data;
+  pbl_test_assert(s_num_deferred_calls < MAX_DEFERRED_CALLS);
+  s_deferred_calls[s_num_deferred_calls].callback = callback;
+  s_deferred_calls[s_num_deferred_calls].data = data;
+  s_num_deferred_calls++;
 }
 
+//! Runs the calls deferred so far, in order. Calls they defer wait for the next run.
 static void prv_process_launcher_task_callback(void) {
-  void (*callback)(void *data) = s_launcher_task_callback;
-
-  pbl_test_assert(callback != nullptr);
-  s_launcher_task_callback = nullptr;
-  callback(s_launcher_task_callback_data);
+  const int n = s_num_deferred_calls;
+  pbl_test_assert(n > 0);
+  for (int i = 0; i < n; i++) {
+    s_deferred_calls[i].callback(s_deferred_calls[i].data);
+  }
+  s_num_deferred_calls -= n;
+  memmove(&s_deferred_calls[0], &s_deferred_calls[n],
+          s_num_deferred_calls * sizeof(s_deferred_calls[0]));
 }
 
 // The peer
@@ -350,7 +356,7 @@ PBL_TEST(ams, send_remote_command) {
   prv_assert_no_write();
 }
 
-PBL_TEST(ams, send_remote_command_non_kernel_main_task) {
+PBL_TEST(ams, send_remote_command_non_main_task) {
   prv_connect_ams();
 
   // Simulate Music app calling music_command_send():
@@ -358,15 +364,15 @@ PBL_TEST(ams, send_remote_command_non_kernel_main_task) {
   s_defer_launcher_task_callbacks = true;
   music_command_send(MusicCommandPlay);
 
-  // Process the KernelMain callback:
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  // Process the Main callback:
+  stub_pebble_tasks_set_current(PebbleTask_Main);
   prv_process_launcher_task_callback();
 
   const uint8_t ams_cmd = prv_ams_command_for_music_command(MusicCommandPlay);
   prv_assert_write(ChrRemoteCommand, &ams_cmd, sizeof(ams_cmd));
 }
 
-PBL_TEST(ams, send_remote_command_non_kernel_main_task_then_disconnect) {
+PBL_TEST(ams, send_remote_command_non_main_task_then_disconnect) {
   prv_connect_ams();
 
   // Simulate Music app calling music_command_send():
@@ -377,8 +383,8 @@ PBL_TEST(ams, send_remote_command_non_kernel_main_task_then_disconnect) {
   // Simulate disconnecting:
   ams_destroy();
 
-  // Process the KernelMain callback:
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  // Process the Main callback:
+  stub_pebble_tasks_set_current(PebbleTask_Main);
   prv_process_launcher_task_callback();
 
   // No crashes, no writes
@@ -689,16 +695,15 @@ PBL_TEST(ams, destroy_disconnects_from_music_service) {
 ///////////////////////////////////////////////////////////
 
 PBL_TEST_SETUP(ams) {
-  s_launcher_task_callback = nullptr;
+  s_num_deferred_calls = 0;
   s_defer_launcher_task_callbacks = false;
   s_num_writes = 0;
   s_write_rc = 0;
   memset(&s_last_request, 0, sizeof(s_last_request));
   fake_rtc_init(1234, 5678);
-  fake_event_init();
   fake_gattc_service_init();
   fake_gattc_service_set_write_handler(prv_handle_write);
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
   ams_create(CONN_HANDLE);
   pbl_test_assert_str_eq(music_get_connected_server_debug_name(), nullptr);
 }

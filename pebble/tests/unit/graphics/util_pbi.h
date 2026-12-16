@@ -4,8 +4,9 @@
 #pragma once
 
 #include <stdio.h>
+#include <string.h>
 
-#include <applib/graphics/gtypes.h>
+#include <pebble/applib/graphics/gtypes.h>
 #include <sys/wait.h>
 #include <unistd.h>
 

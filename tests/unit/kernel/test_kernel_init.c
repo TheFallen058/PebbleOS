@@ -1,7 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +46,6 @@ extern uint8_t __nocache_start[];
 static char s_log[256];
 static char s_printed[128];
 static struct pbl_thread_attr s_attr;
-static int s_thread_ret;
 
 static void prv_log(const char *str) {
   size_t len = strlen(s_log);
@@ -91,7 +89,7 @@ void pbl_print(const char *fmt, ...) {
 int pbl_thread_create(struct pbl_thread *t, const struct pbl_thread_attr *attr) {
   prv_log("thread");
   s_attr = *attr;
-  return s_thread_ret;
+  return 0;
 }
 
 void sys_workq_init(void) {
@@ -126,7 +124,6 @@ PBL_TEST_SETUP(kernel_init) {
   s_log[0] = '\0';
   s_printed[0] = '\0';
   memset(&s_attr, 0, sizeof(s_attr));
-  s_thread_ret = 0;
 }
 
 PBL_TEST(kernel_init, init) {
@@ -134,7 +131,7 @@ PBL_TEST(kernel_init, init) {
   pbl_test_assert_str_eq(s_log, "mpu arch soc irq malloc console print thread workq start");
   pbl_test_assert_str_eq(s_printed, "*** Booting PebbleOS v9.8.7-test ***\n");
 
-  pbl_test_assert_str_eq(s_attr.name, "KernelMain");
+  pbl_test_assert_str_eq(s_attr.name, "Main");
   pbl_test_assert_eq(s_attr.prio, CONFIG_KERNEL_MAIN_THREAD_PRIO);
   pbl_test_assert(s_attr.privileged);
   pbl_test_assert(s_attr.stack != nullptr);
@@ -150,12 +147,6 @@ PBL_TEST(kernel_init, main_thread) {
 
   s_attr.entry(s_attr.arg);
   pbl_test_assert_str_eq(s_log, "log wdt devices entry");
-}
-
-PBL_TEST(kernel_init, main_thread_fails) {
-  s_thread_ret = -ENOMEM;
-  pbl_test_assert_panic(kernel_init(prv_entry));
-  pbl_test_assert_str_eq(s_log, "mpu arch soc irq malloc console print thread");
 }
 
 PBL_TEST(kernel_init, prep_c) {

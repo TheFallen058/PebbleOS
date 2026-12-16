@@ -4,18 +4,20 @@
 #include <pbl/util/size.h>
 #include <pbl/util/testing.h>
 
-#include <applib/ui/vibes.h>
-#include <applib/ui/window_private.h>
+#include <pebble/apps/system/launcher/default/launcher_layout.h>
 #include <apps/system/launcher/default/menu_layer.h>
-#include <apps/system/launcher/default/menu_layer_private.h>
 #include <pbl_test.h>
+#include <pebble/applib/graphics/context.h>
+#include <pebble/applib/ui/vibes.h>
+#include <pebble/apps/system/launcher/default/menu_layer.h>
+#include <pebble/graphics/ui/window_private.h>
 #include <pebble/services/app_glances/app_glance_service.h>
+#include <pebble/services/battery/battery_state.h>
 #include <pebble/services/blob_db/app_glance_db.h>
+#include <pebble/shell/prefs.h>
 #include <resource/resource_ids.auto.h>
-#include <shell/prefs.h>
-#include <apps/system/launcher/default/launcher_layout.h>
 
-static GContext s_ctx;
+static GTextContext s_ctx;
 
 // Fakes
 /////////////////////
@@ -220,8 +222,8 @@ void vibes_enqueue_custom_pattern(VibePattern pattern) {
 }
 
 // We can't include stubs_process_manager.h because it conflicts with the two helper includes below
-void process_manager_send_callback_event_to_process(PebbleTask task, void (*callback)(void *),
-                                                    void *data) {
+bool process_manager_call(PebbleTask task, pbl_work_call_fn_t callback, void *data) {
+  return true;
 }
 
 // Helper Functions
@@ -236,15 +238,15 @@ void process_manager_send_callback_event_to_process(PebbleTask task, void (*call
 static FrameBuffer *fb = nullptr;
 
 GContext *graphics_context_get_current_context(void) {
-  return &s_ctx;
+  return &s_ctx.gcontext;
 }
 
 PBL_TEST_SETUP(launcher_menu_layer) {
   // Setup framebuffer and graphics context
   fb = malloc(sizeof(FrameBuffer));
   framebuffer_init(fb, &(GSize){PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT});
-  test_graphics_context_init(&s_ctx, fb);
-  graphics_context_set_antialiased(&s_ctx, true);
+  test_gcontext_init(&s_ctx, fb);
+  graphics_context_set_antialiased(&s_ctx.gcontext, true);
 
   // Setup resources
   fake_spi_flash_init(0, 0x1000000);
@@ -316,7 +318,7 @@ static void prv_render_launcher_menu_layer_at(uint16_t selected_index, uint32_t 
     kino_reel_set_elapsed(reel, elapsed_ms);
   }
 
-  layer_render_tree(launcher_menu_layer_get_layer(&launcher_menu_layer), &s_ctx);
+  layer_render_tree(launcher_menu_layer_get_layer(&launcher_menu_layer), &s_ctx.gcontext);
 
   launcher_menu_layer_deinit(&launcher_menu_layer);
   launcher_layout_deinit(&layout);
@@ -375,7 +377,7 @@ static void prv_render_folder_launcher(LauncherFolderId folder_id, uint16_t sele
     prv_menu_layer_select(&launcher_menu_layer.menu_layer, &index, &launcher_menu_layer);
   }
 
-  layer_render_tree(launcher_menu_layer_get_layer(&launcher_menu_layer), &s_ctx);
+  layer_render_tree(launcher_menu_layer_get_layer(&launcher_menu_layer), &s_ctx.gcontext);
 
   launcher_menu_layer_deinit(&launcher_menu_layer);
   launcher_layout_deinit(&layout);
@@ -394,12 +396,12 @@ static void prv_folder_selected(LauncherFolderId folder_id, void *context) {
 PBL_TEST(launcher_menu_layer, folder_row) {
   // Watchfaces, Utilities >, Travel, No Icon
   prv_render_folder_launcher(LAUNCHER_FOLDER_ID_ROOT, 1, NULL, NULL);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, folder_contents) {
   prv_render_folder_launcher(1, 0, NULL, NULL);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, selecting_a_folder_notifies_the_handler) {
@@ -439,7 +441,7 @@ static void prv_render_launcher_menu_layer_for_each_size(uint16_t selected_index
     s_content_size = size;
     framebuffer_clear(fb);
     prv_render_launcher_menu_layer(selected_index);
-    screen_grid_add(&grid, &s_ctx, size, 0);
+    screen_grid_add(&grid, &s_ctx.gcontext, size, 0);
   }
 
   screen_grid_check(&grid, pbi_file);
@@ -457,22 +459,22 @@ PBL_TEST(launcher_menu_layer, long_title_scrolled) {
     s_content_size = size;
     framebuffer_clear(fb);
     prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_LongTitle);
-    screen_grid_add(&grid, &s_ctx, size, 0);
+    screen_grid_add(&grid, &s_ctx.gcontext, size, 0);
     framebuffer_clear(fb);
     prv_render_launcher_menu_layer_at(LauncherMenuLayerTestApp_LongTitle, 1000);
-    screen_grid_add(&grid, &s_ctx, size, 1);
+    screen_grid_add(&grid, &s_ctx.gcontext, size, 1);
   }
   screen_grid_check(&grid, TEST_PBI_FILE);
 }
 
 PBL_TEST(launcher_menu_layer, no_icon) {
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_NoIcon);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, interior_app) {
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_InteriorApp);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, no_icon_app_with_glance) {
@@ -495,7 +497,7 @@ PBL_TEST(launcher_menu_layer, no_icon_app_with_glance) {
                      0);
 
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_NoIcon);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 static void prv_insert_glances_for_app_selected_and_apps_above_and_below_with_glances_test(void) {
@@ -579,19 +581,19 @@ PBL_TEST(launcher_menu_layer, content_size_change_keeps_selection) {
 PBL_TEST(launcher_menu_layer, long_title_pdc) {
   s_use_pdc_icons = true;
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_LongTitle);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, no_icon_pdc) {
   s_use_pdc_icons = true;
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_NoIcon);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, interior_app_pdc) {
   s_use_pdc_icons = true;
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_InteriorApp);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, no_icon_app_with_glance_pdc) {
@@ -615,14 +617,14 @@ PBL_TEST(launcher_menu_layer, no_icon_app_with_glance_pdc) {
                      0);
 
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_NoIcon);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, app_selected_and_apps_above_and_below_with_glances_pdc) {
   s_use_pdc_icons = true;
   prv_insert_glances_for_app_selected_and_apps_above_and_below_with_glances_test();
   prv_render_launcher_menu_layer(LauncherMenuLayerTestApp_InteriorApp);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(launcher_menu_layer, content_sizes_with_glances) {

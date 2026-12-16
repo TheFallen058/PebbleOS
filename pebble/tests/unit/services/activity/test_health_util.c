@@ -3,7 +3,7 @@
 
 #include <pbl_test.h>
 #include <pebble/services/activity/health_util.h>
-#include <shell/prefs.h>
+#include <pebble/shell/prefs.h>
 
 static UnitsDistance s_units_distance = UnitsDistance_Miles;
 

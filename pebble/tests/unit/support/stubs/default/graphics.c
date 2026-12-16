@@ -3,7 +3,7 @@
 
 #include <pbl/kernel/compiler.h>
 
-#include <applib/graphics/graphics.h>
+#include <pebble/applib/graphics/graphics.h>
 
 void PBL_WEAK graphics_fill_circle(GContext *ctx, GPoint p, uint16_t radius) {
 }
@@ -16,6 +16,11 @@ void PBL_WEAK graphics_fill_round_rect(GContext *ctx, const GRect *rect, uint16_
 }
 
 void PBL_WEAK graphics_draw_circle(GContext *ctx, GPoint p, uint16_t radius) {
+}
+
+void PBL_WEAK graphics_draw_bitmap_in_rect(GContext *ctx, const GBitmap *bitmap,
+                                           const GRect *rect) {
+  graphics_draw_bitmap_in_rect_processed(ctx, bitmap, rect, nullptr);
 }
 
 void PBL_WEAK graphics_draw_bitmap_in_rect_processed(GContext *ctx, const GBitmap *src_bitmap,
@@ -34,4 +39,16 @@ GBitmap *PBL_WEAK graphics_capture_frame_buffer(GContext *ctx) {
 
 bool PBL_WEAK graphics_release_frame_buffer(GContext *ctx, GBitmap *buffer) {
   return true;
+}
+
+GBitmap *PBL_WEAK graphics_capture_frame_buffer_native(GContext *ctx) {
+  return nullptr;
+}
+
+bool PBL_WEAK graphics_release_frame_buffer_native(GContext *ctx, GBitmap *buffer) {
+  return true;
+}
+
+void PBL_WEAK graphics_draw_rotated_bitmap(GContext *ctx, const GBitmap *src, GPoint src_ic,
+                                           int rotation, GPoint dest_ic) {
 }

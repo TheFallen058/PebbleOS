@@ -7,6 +7,8 @@ PebbleOS is the operating system running on Pebble smartwatches.
 - `docs`: project documentation
 - `drivers`: hardware drivers
 - `pebble`: the Pebble application, the watch firmware built on PebbleOS
+- `pebble/src`: the code of the Pebble application
+- `pebble/include/pebble`: headers shared across `pebble/src` directories, included as `<pebble/...>`
 - `pebble/resources`: firmware resources (icons, fonts, etc.)
 - `pebble/sdk`: application SDK generation files
 - `pebble/tools`: tools and generators of the Pebble application: resources,

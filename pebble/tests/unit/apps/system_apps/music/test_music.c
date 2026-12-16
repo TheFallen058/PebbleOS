@@ -1,22 +1,28 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <applib/ui/menu_layer.h>
-#include <pbl/util/math.h>
 #include <stdio.h>
 #include <string.h>
 
+#include <pbl/util/math.h>
 #include <pbl/util/size.h>
 
-#include <applib/fonts/fonts.h>
-#include <applib/graphics/framebuffer.h>
-#include <applib/graphics/graphics.h>
-#include <applib/ui/window_private.h>
 #include <pbl_test.h>
+#include <pebble/applib/accel_service.h>
+#include <pebble/applib/graphics/context.h>
+#include <pebble/applib/graphics/fonts.h>
+#include <pebble/applib/graphics/framebuffer.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/applib/tick_timer_service.h>
+#include <pebble/applib/ui/action_bar_layer.h>
+#include <pebble/graphics/animation/property_animation.h>
+#include <pebble/graphics/fonts/fonts.h>
+#include <pebble/graphics/ui/menu_layer.h>
+#include <pebble/graphics/ui/window_private.h>
 #include <pebble/services/imaging.h>
 #include <pebble/services/music.h>
 #include <pebble/services/vibes/vibe_score.h>
-#include <shell/system_theme.h>
+#include <pebble/shell/system_theme.h>
 
 // Fakes
 /////////////////////
@@ -326,11 +332,11 @@ GFont system_theme_get_font_for_default_size(TextStyleFont font) {
 // Setup and Teardown
 ////////////////////////////////////
 
-static GContext s_ctx;
+static GTextContext s_ctx;
 static FrameBuffer s_fb;
 
 GContext *graphics_context_get_current_context(void) {
-  return &s_ctx;
+  return &s_ctx.gcontext;
 }
 
 PBL_TEST_SETUP(music) {
@@ -367,8 +373,8 @@ PBL_TEST_SETUP(music) {
 
   framebuffer_init(&s_fb, &(GSize){PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT});
   framebuffer_clear(&s_fb);
-  graphics_context_init(&s_ctx, &s_fb, GContextInitializationMode_App);
-  s_app_state_get_graphics_context = &s_ctx;
+  graphics_text_context_init(&s_ctx, &s_fb, GContextInitializationMode_App);
+  s_app_state_get_graphics_context = &s_ctx.gcontext;
 
   fake_spi_flash_init(0 /* offset */, 0x1000000 /* length */);
   fake_pfs_mount();
@@ -404,13 +410,13 @@ static void prv_launch_app_and_render(void) {
   MusicAppData *data = app_state_get_user_data();
   Window *window = data->no_music_window ? &data->no_music_window->window : &data->window;
   window_set_on_screen(window, true, true);
-  window_render(window, &s_ctx);
+  window_render(window, &s_ctx.gcontext);
 }
 
 #if MUSIC_ALBUM_ART_SUPPORTED
 static void prv_render(void) {
   MusicAppData *data = app_state_get_user_data();
-  window_render(&data->window, &s_ctx);
+  window_render(&data->window, &s_ctx.gcontext);
 }
 
 // Hand the app the cover the imaging service would have delivered: art-square-sized (the size the
@@ -433,7 +439,7 @@ PBL_TEST(music, playing) {
   s_music_progress_supported = true;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(music, playing_long_text) {
@@ -444,7 +450,7 @@ PBL_TEST(music, playing_long_text) {
   s_music_progress_supported = true;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(music, playing_emoji) {
@@ -455,7 +461,7 @@ PBL_TEST(music, playing_emoji) {
   s_music_progress_supported = true;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(music, paused) {
@@ -466,7 +472,7 @@ PBL_TEST(music, paused) {
   s_music_progress_supported = true;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(music, no_progress_reporting) {
@@ -474,14 +480,14 @@ PBL_TEST(music, no_progress_reporting) {
   s_music_play_state = MusicPlayStatePlaying;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(music, no_music) {
   s_music_needs_user_to_start_playback = true;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 // Album art
@@ -532,30 +538,27 @@ PBL_TEST(music, album_art_failure_retries_are_bounded_per_generation) {
   prv_launch_app_and_render();
   pbl_test_assert_eq(s_imaging_request_count, 1);
 
-  PebbleEvent event = {
-    .type = PEBBLE_MEDIA_EVENT,
-    .media = {.type = PebbleMediaEventTypeAlbumArtUpdated},
-  };
-  prv_music_event_handler(&event, nullptr);
+  void *event = music_event_datum(PebbleMediaEventTypeAlbumArtUpdated, 0);
+  prv_music_event_handler(event, nullptr);
   prv_album_art_retry_timer(app_state_get_user_data());
   pbl_test_assert_eq(s_imaging_request_count, 2);
-  prv_music_event_handler(&event, nullptr);
+  prv_music_event_handler(event, nullptr);
   prv_album_art_retry_timer(app_state_get_user_data());
   pbl_test_assert_eq(s_imaging_request_count, 3);
-  prv_music_event_handler(&event, nullptr);
+  prv_music_event_handler(event, nullptr);
   prv_album_art_retry_timer(app_state_get_user_data());
   pbl_test_assert_eq(s_imaging_request_count, 3);
 
   prv_set_now_playing("Track Two", "Artist");
   s_music_now_playing_generation = 2;
-  event.media.type = PebbleMediaEventTypeNowPlayingChanged;
-  prv_music_event_handler(&event, nullptr);
+  event = music_event_datum(PebbleMediaEventTypeNowPlayingChanged, 0);
+  prv_music_event_handler(event, nullptr);
   prv_album_art_request_timer(app_state_get_user_data());
   pbl_test_assert_eq(s_imaging_request_count, 4);
 
   s_album_art_current = true;
-  event.media.type = PebbleMediaEventTypeAlbumArtUpdated;
-  prv_music_event_handler(&event, nullptr);
+  event = music_event_datum(PebbleMediaEventTypeAlbumArtUpdated, 0);
+  prv_music_event_handler(event, nullptr);
   prv_album_art_retry_timer(app_state_get_user_data());
   pbl_test_assert_eq(s_imaging_request_count, 4);
 #endif
@@ -570,16 +573,13 @@ PBL_TEST(music, album_art_requests_coalesce_now_playing_updates) {
   prv_launch_app_and_render();
   pbl_test_assert_eq(s_imaging_request_count, 1);
 
-  PebbleEvent event = {
-    .type = PEBBLE_MEDIA_EVENT,
-    .media = {.type = PebbleMediaEventTypeNowPlayingChanged},
-  };
+  void *event = music_event_datum(PebbleMediaEventTypeNowPlayingChanged, 0);
   prv_set_now_playing("Track Two", "Artist");
   s_music_now_playing_generation = 2;
-  prv_music_event_handler(&event, nullptr);
+  prv_music_event_handler(event, nullptr);
   prv_set_now_playing("Track Two", "New Artist");
   s_music_now_playing_generation = 3;
-  prv_music_event_handler(&event, nullptr);
+  prv_music_event_handler(event, nullptr);
   pbl_test_assert_eq(s_imaging_request_count, 1);
 
   prv_album_art_request_timer(app_state_get_user_data());
@@ -598,11 +598,8 @@ PBL_TEST(music, album_art_success_does_not_duplicate_request) {
   pbl_test_assert_eq(s_imaging_request_count, 1);
 
   s_album_art_current = true;
-  PebbleEvent event = {
-    .type = PEBBLE_MEDIA_EVENT,
-    .media = {.type = PebbleMediaEventTypeAlbumArtUpdated},
-  };
-  prv_music_event_handler(&event, nullptr);
+  void *event = music_event_datum(PebbleMediaEventTypeAlbumArtUpdated, 0);
+  prv_music_event_handler(event, nullptr);
   pbl_test_assert_eq(s_imaging_request_count, 1);
 #endif
 }
@@ -620,7 +617,7 @@ PBL_TEST(music, playing_album_art) {
   prv_receive_album_art();
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 #endif
 }
 
@@ -641,15 +638,12 @@ PBL_TEST(music, album_art_shown_when_received) {
   pbl_test_assert_eq(s_imaging_request_count, 1);
 
   prv_receive_album_art();
-  PebbleEvent event = {
-    .type = PEBBLE_MEDIA_EVENT,
-    .media = {.type = PebbleMediaEventTypeAlbumArtUpdated},
-  };
-  prv_music_event_handler(&event, nullptr);
+  void *event = music_event_datum(PebbleMediaEventTypeAlbumArtUpdated, 0);
+  prv_music_event_handler(event, nullptr);
 
   prv_render();
-  pbl_test_check(
-      gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_NAMED_PBI_FILE("test_music__playing_album_art")));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap,
+                                TEST_NAMED_PBI_FILE("test_music__playing_album_art")));
 #endif
 }
 
@@ -670,18 +664,11 @@ PBL_TEST(music, album_art_pref_toggled_off) {
   prv_launch_app_and_render();
 
   s_prefs_music_show_album_art = false;
-  PebbleEvent event = {
-      .type = PEBBLE_PREF_CHANGE_EVENT,
-      .pref_change =
-          {
-              .key = MUSIC_SHOW_ALBUM_ART_PREF_KEY,
-              .key_len = sizeof(MUSIC_SHOW_ALBUM_ART_PREF_KEY),
-          },
-  };
-  prv_pref_change_handler(&event, nullptr);
+  prv_pref_change_handler(MUSIC_SHOW_ALBUM_ART_PREF_KEY, nullptr);
 
   prv_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_NAMED_PBI_FILE("test_music__playing")));
+  pbl_test_check(
+      gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_NAMED_PBI_FILE("test_music__playing")));
 #endif
 }
 
@@ -728,7 +715,7 @@ PBL_TEST(music, left_hand_playing) {
   s_music_progress_supported = true;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(music, left_hand_playing_long_text) {
@@ -740,7 +727,7 @@ PBL_TEST(music, left_hand_playing_long_text) {
   s_music_progress_supported = true;
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(music, left_hand_playing_album_art) {
@@ -757,7 +744,7 @@ PBL_TEST(music, left_hand_playing_album_art) {
   prv_receive_album_art();
 
   prv_launch_app_and_render();
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 #endif
 }
 
@@ -834,11 +821,7 @@ PBL_TEST(music, output_route_snapshot_resets_on_event) {
 
   s_music_output_route_status = MusicOutputRouteStatusUnsupported;
   s_music_output_route_count = 0;
-  PebbleEvent event = {
-      .type = PEBBLE_MEDIA_EVENT,
-      .media = {.type = PebbleMediaEventTypeOutputRoutesChanged},
-  };
-  prv_music_event_handler(&event, NULL);
+  prv_music_event_handler(music_event_datum(PebbleMediaEventTypeOutputRoutesChanged, 0), nullptr);
 
   pbl_test_assert_eq(output_window.status, MusicOutputRouteStatusUnsupported);
   pbl_test_assert_eq(output_window.route_count, 0);

@@ -91,12 +91,12 @@ file:
 breakpoint `N` stop only when `EXPR` is true, `info breakpoints` lists
 them and `delete` removes them all. GDB reports the stop with the function
 and its arguments, and the line about to run, e.g. on
-`event_put`:
+`main_queue_call`:
 
 ```
-Breakpoint 1, event_put (event=event@entry=0x2000960c <s_sys_high_stack+1292>)
-    at ./pebble/kernel/events.c:222
-222	  uintptr_t saved_lr = (uintptr_t)PBL_RETURN_ADDRESS(0);
+Breakpoint 1, main_queue_call (fn=fn@entry=0x12098215 <prv_evented_timer_event_callback>, data=data@entry=0x3)
+    at ./pebble/src/core/main_queue.c:123
+123	  const uintptr_t saved_lr = (uintptr_t)PBL_RETURN_ADDRESS(0);
 ```
 
 ## Inspect a stop
@@ -106,9 +106,9 @@ frames:
 
 ```
 (gdb) bt 4
-#0  event_put (event=event@entry=0x2000960c <s_sys_high_stack+1292>) at ./pebble/kernel/events.c:222
-#1  0x12154dce in launcher_task_add_callback (callback=<optimized out>, data=<optimized out>) at ./pebble/kernel/event_loop.c:95
-#2  0x120982b0 in prv_work (work=work@entry=0x2002bc60) at ./pebble/services/evented_timer/service.c:152
+#0  main_queue_call (fn=fn@entry=0x12098215 <prv_evented_timer_event_callback>, data=data@entry=0x3) at ./pebble/src/core/main_queue.c:123
+#1  0x12154dce in main_work_call (callback=<optimized out>, data=<optimized out>) at ./pebble/src/core/event_loop.c:94
+#2  0x120982b0 in prv_work (work=work@entry=0x2002bc60) at ./pebble/src/services/evented_timer/service.c:180
 #3  0x1206cb86 in pbl_workq_thread (arg=<optimized out>) at ./kernel/work.c:121
 (More stack frames follow...)
 ```
@@ -118,8 +118,8 @@ show its arguments and variables. `print` evaluates any C expression,
 following pointers and calling firmware functions:
 
 ```
-(gdb) print event->type
-$1 = PEBBLE_CALLBACK_EVENT
+(gdb) print fn
+$1 = (pbl_work_call_fn_t) 0x12098215 <prv_evented_timer_event_callback>
 (gdb) print pbl_cur->name
 $2 = "SysWorkqHigh\000\000\000"
 ```
@@ -228,11 +228,11 @@ Each kernel thread is a host thread, named after it:
 (lldb) b app_manager_launch_new_app
 (lldb) r
 Process 84855 stopped
-* thread #10, name = 'KernelMain', stop reason = breakpoint 1.1
+* thread #10, name = 'Main', stop reason = breakpoint 1.1
     frame #0: 0x00000001000f9a28 pebbleos`app_manager_launch_new_app(config=0x00000001702e6d70) at app_manager.c:713:43 [opt]
 (lldb) thread list
 ...
-* thread #10: tid = 0x3c26550, ... app_manager_launch_new_app(config=0x00000001702e6d70) at app_manager.c:713:43, name = 'KernelMain'
+* thread #10: tid = 0x3c26550, ... app_manager_launch_new_app(config=0x00000001702e6d70) at app_manager.c:713:43, name = 'Main'
   thread #11: tid = 0x3c26551, ... libsystem_kernel.dylib`__psynch_cvwait + 8, name = 'SysWorkqHigh'
   thread #15: tid = 0x3c2655a, ... libsystem_kernel.dylib`__psynch_cvwait + 8, name = 'IDLE'
   thread #17: tid = 0x3c2657a, ... libsystem_kernel.dylib`__psynch_cvwait + 8, name = 'NimbleHost'

@@ -1,15 +1,16 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <applib/app_malloc.h>
-#include <fake_pfs.h>
-#include <pbl_test.h>
-
-#include <pbl/fs/fs.h>
-#include <pebble/services/process_management/launcher_folder_storage.h>
 #include "pbl/util/size.h"
 
 #include <string.h>
+
+#include <pbl/fs/fs.h>
+
+#include <fake_pfs.h>
+#include <pbl_test.h>
+#include <pebble/applib/app_malloc.h>
+#include <pebble/services/process_management/launcher_folder_storage.h>
 
 // Stubs
 ////////////////////////////////////

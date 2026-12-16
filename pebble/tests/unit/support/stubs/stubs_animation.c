@@ -7,10 +7,10 @@
 
 #include <pbl/kernel/compiler.h>
 
-#include <applib/ui/animation.h>
-#include <applib/ui/animation_private.h>
-#include <applib/ui/property_animation.h>
-#include <applib/ui/property_animation_private.h>
+#include <pebble/graphics/animation/animation.h>
+#include <pebble/graphics/animation/private.h>
+#include <pebble/graphics/animation/property_animation.h>
+#include <pebble/graphics/animation/property_animation_private.h>
 #include <sys/time.h>
 
 Animation *PBL_WEAK animation_create(void) {

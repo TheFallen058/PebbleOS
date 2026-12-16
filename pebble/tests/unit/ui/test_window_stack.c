@@ -1,21 +1,23 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <applib/battery_state_service_private.h>
-#include <applib/connection_service_private.h>
-#include <applib/tick_timer_service_private.h>
-#include <applib/ui/app_window_stack.h>
-#include <applib/ui/window.h>
-#include <applib/ui/window_manager.h>
-#include <applib/ui/window_stack.h>
-#include <applib/ui/window_stack_private.h>
-#include <kernel/ui/modals/modal_manager.h>
 #include <pbl_test.h>
+#include <pebble/applib/battery_state_service_private.h>
+#include <pebble/applib/connection_service_private.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/applib/tick_timer_service_private.h>
+#include <pebble/graphics/ui/window.h>
+#include <pebble/graphics/ui/window_stack.h>
+#include <pebble/graphics/ui/window_stack_private.h>
+#include <pebble/ui/app_window_stack.h>
+#include <pebble/ui/modals/modal_manager.h>
+#include <pebble/ui/window_manager.h>
 
 // Stubs
 ////////////////////////////////////
 
-#include <shell/system_theme.h>
+#include <pebble/services/compositor/compositor.h>
+#include <pebble/shell/system_theme.h>
 #include <stubs_app_state.h>
 
 // Fakes
@@ -28,7 +30,6 @@
 #include <pbl/kernel/malloc.h>
 
 #include <fake_animation.h>
-#include <fake_events.h>
 #include <fake_pbl_malloc.h>
 #include <fake_pebble_tasks.h>
 
@@ -62,7 +63,7 @@ void framebuffer_clear(FrameBuffer *f) {
   return;
 }
 
-void launcher_task_add_callback(void (*callback)(void *data), void *data) {
+void main_work_call(void (*callback)(void *data), void *data) {
   callback(data);
 }
 
@@ -102,6 +103,19 @@ GDrawState graphics_context_get_drawing_state(GContext *ctx) {
 
 void graphics_context_set_drawing_state(GContext *ctx, GDrawState draw_state) {
   return;
+}
+
+//! Last focus announced to app_will_focus_chan, -1 if none.
+static int s_will_focus = -1;
+
+void pbl_wire_publish(struct pbl_wire_channel *subscribers, void *data) {
+  if (subscribers == &app_will_focus_chan) {
+    s_will_focus = (bool)(uintptr_t)data;
+  }
+}
+
+static int prv_last_will_focus(void) {
+  return s_will_focus;
 }
 
 bool compositor_is_animating(void) {
@@ -296,7 +310,7 @@ PBL_TEST_SETUP(window_stack) {
 
   prv_reset_counts();
 
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 }
 
 PBL_TEST_TEARDOWN(window_stack) {
@@ -304,7 +318,7 @@ PBL_TEST_TEARDOWN(window_stack) {
 
   app_window_stack_pop_all(false);
 
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   modal_manager_pop_all();
 
@@ -901,7 +915,7 @@ PBL_TEST(window_stack, modal_and_app) {
   pbl_test_assert_ptr_eq(s_last_click_configured_window, window1);
 
   // Switch to the kernel to push a modal window
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   window_stack_push(modal_stack, window2, true);
 
@@ -920,9 +934,7 @@ PBL_TEST(window_stack, modal_and_app) {
   // Assert that the window pushed onto the app stack has lost focus
   // We do this by checking the last event, which should have been a focus
   // lost event.
-  PebbleEvent event = fake_event_get_last();
-  pbl_test_assert_eq(event.type, PEBBLE_APP_WILL_CHANGE_FOCUS_EVENT);
-  pbl_test_assert_eq(event.app_focus.in_focus, false);
+  pbl_test_assert_eq(prv_last_will_focus(), 0);
 
   pbl_test_assert_eq(window_stack_count(app_stack), 1);
 
@@ -942,10 +954,7 @@ PBL_TEST(window_stack, modal_and_app) {
 
   // Assert that the window pushed onto the app stack has regained focus,
   // this is also done by checking the last event.
-  event = fake_event_get_last();
-
-  pbl_test_assert_eq(event.type, PEBBLE_APP_WILL_CHANGE_FOCUS_EVENT);
-  pbl_test_assert_eq(event.app_focus.in_focus, true);
+  pbl_test_assert_eq(prv_last_will_focus(), 1);
 
   pbl_test_assert_eq(window1->on_screen, true);
 
@@ -985,7 +994,7 @@ PBL_TEST(window_stack, transparent_modal_and_app) {
   pbl_test_assert_ptr_eq(s_last_click_configured_window, window1);
 
   // Switch to the kernel to push a modal window
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   window_stack_push(modal_stack, window2, true);
 
@@ -1004,9 +1013,7 @@ PBL_TEST(window_stack, transparent_modal_and_app) {
   // Assert that the window pushed onto the app stack has lost focus
   // We do this by checking the last event, which should have been a focus
   // lost event.
-  PebbleEvent event = fake_event_get_last();
-  pbl_test_assert_eq(event.type, PEBBLE_APP_WILL_CHANGE_FOCUS_EVENT);
-  pbl_test_assert_eq(event.app_focus.in_focus, false);
+  pbl_test_assert_eq(prv_last_will_focus(), 0);
 
   pbl_test_assert_eq(window_stack_count(app_stack), 1);
 
@@ -1026,10 +1033,7 @@ PBL_TEST(window_stack, transparent_modal_and_app) {
 
   // Assert that the window pushed onto the app stack has regained focus,
   // this is also done by checking the last event.
-  event = fake_event_get_last();
-
-  pbl_test_assert_eq(event.type, PEBBLE_APP_WILL_CHANGE_FOCUS_EVENT);
-  pbl_test_assert_eq(event.app_focus.in_focus, true);
+  pbl_test_assert_eq(prv_last_will_focus(), 1);
 
   pbl_test_assert_eq(window1->on_screen, true);
 
@@ -1069,7 +1073,7 @@ PBL_TEST(window_stack, unfocusable_modal_and_app) {
   pbl_test_assert_ptr_eq(s_last_click_configured_window, window1);
 
   // Switch to the kernel to push a modal window
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   window_stack_push(modal_stack, window2, true);
 
@@ -1086,9 +1090,7 @@ PBL_TEST(window_stack, unfocusable_modal_and_app) {
   pbl_test_assert(!s_app_idle);
 
   // The app should retain focus
-  PebbleEvent event = fake_event_get_last();
-  pbl_test_assert_eq(event.type, PEBBLE_APP_WILL_CHANGE_FOCUS_EVENT);
-  pbl_test_assert_eq(event.app_focus.in_focus, true);
+  pbl_test_assert_eq(prv_last_will_focus(), 1);
 
   pbl_test_assert_eq(window_stack_count(app_stack), 1);
 
@@ -1107,10 +1109,7 @@ PBL_TEST(window_stack, unfocusable_modal_and_app) {
   pbl_test_assert(!s_app_idle);
 
   // Assert that the window pushed onto the app stack has remained focused
-  event = fake_event_get_last();
-
-  pbl_test_assert_eq(event.type, PEBBLE_APP_WILL_CHANGE_FOCUS_EVENT);
-  pbl_test_assert_eq(event.app_focus.in_focus, true);
+  pbl_test_assert_eq(prv_last_will_focus(), 1);
 
   pbl_test_assert_eq(window1->on_screen, true);
 

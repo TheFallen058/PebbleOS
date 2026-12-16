@@ -7,10 +7,12 @@
 #include <pbl/util/math.h>
 #include <pbl/util/units.h>
 
-#include <apps/system/timeline/timeline.h>
 #include <fake_settings.h>
+#include <pebble/applib/graphics/graphics.h>
+#include <pebble/apps/system/timeline/timeline.h>
+#include <pebble/resource/resource.h>
+#include <pebble/services/blob_db/pin_db.h>
 #include <pebble/services/timeline/timeline_resources.h>
-#include <resource/resource.h>
 #include <resource/resource_ids.auto.h>
 #include <support/fixtures/screen_grid.h>
 

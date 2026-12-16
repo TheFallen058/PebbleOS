@@ -4,11 +4,12 @@
 #include <limits.h>
 #include <stdint.h>
 
-#include <applib/accel_service.h>
-#include <applib/accel_service_private.h>
-#include <kernel/pebble_tasks.h>
 #include <pbl_test.h>
+#include <pebble/applib/accel_service.h>
+#include <pebble/applib/accel_service_private.h>
+#include <pebble/core/pebble_tasks.h>
 #include <pebble/services/accel_manager.h>
+#include <pebble/syscalls.h>
 
 // Fakes
 #include <fake_pbl_malloc.h>
@@ -710,7 +711,7 @@ PBL_TEST(accel_service, unsubscribing_from_another_task_asserts) {
   stub_pebble_tasks_set_current(PebbleTask_SysWorkq);
   AccelServiceState *session = accel_session_create();
   accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler);
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   pbl_test_assert_panic(accel_session_data_unsubscribe(session));
 
@@ -726,7 +727,7 @@ PBL_TEST(accel_service, an_unsubscribed_session_can_be_deleted_from_another_task
   accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler);
   void *stale_context = prv_post();
   accel_session_data_unsubscribe(session);
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   accel_session_delete(session);
 
@@ -741,7 +742,7 @@ PBL_TEST(accel_service, an_unsubscribed_session_can_subscribe_on_another_task) {
   AccelServiceState *session = accel_session_create();
   accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler);
   accel_session_data_unsubscribe(session);
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler);
   prv_deliver(1);
@@ -756,7 +757,7 @@ PBL_TEST(accel_service, subscribing_again_from_another_task_asserts) {
   stub_pebble_tasks_set_current(PebbleTask_SysWorkq);
   AccelServiceState *session = accel_session_create();
   accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler);
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   pbl_test_assert_panic(
       accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler));
@@ -771,7 +772,7 @@ PBL_TEST(accel_service, changing_the_batch_size_from_another_task_asserts) {
   stub_pebble_tasks_set_current(PebbleTask_SysWorkq);
   AccelServiceState *session = accel_session_create();
   accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler);
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   pbl_test_assert_panic(accel_session_set_samples_per_update(session, 2));
 
@@ -785,7 +786,7 @@ PBL_TEST(accel_service, changing_the_sampling_rate_from_another_task_asserts) {
   stub_pebble_tasks_set_current(PebbleTask_SysWorkq);
   AccelServiceState *session = accel_session_create();
   accel_session_raw_data_subscribe(session, ACCEL_SAMPLING_25HZ, 1, prv_raw_data_handler);
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   pbl_test_assert_panic(accel_session_set_sampling_rate(session, ACCEL_SAMPLING_50HZ));
 
@@ -798,7 +799,7 @@ PBL_TEST(accel_service, changing_the_sampling_rate_from_another_task_asserts) {
 PBL_TEST(accel_service, a_session_that_never_subscribed_can_be_deleted_anywhere) {
   stub_pebble_tasks_set_current(PebbleTask_SysWorkq);
   AccelServiceState *session = accel_session_create();
-  stub_pebble_tasks_set_current(PebbleTask_KernelMain);
+  stub_pebble_tasks_set_current(PebbleTask_Main);
 
   accel_session_delete(session);
 

@@ -115,10 +115,13 @@ always listening, with log lines printing above its prompt. `Ctrl-\` quits.
 - `-p PORT`: serve the QEMU serial protocol on a TCP port, which drives the
   simulated hardware: battery, sensors, microphone.
   {doc}`../../pbl/run` serves it on 12344.
-- `-b PORT|DEVICE`: with `CONFIG_NIMBLE_HCI_UART`, connect the Bluetooth HCI
+- `-b PORT|DEVICE`: with `CONFIG_NIMBLE_HCI_DRIVER`, connect the Bluetooth HCI
   UART to an H4 controller: a TCP port on the local host (e.g. Bumble's
   `tcp-server` transport) or a serial device, such as an nRF52840 dongle
   running `hci_uart`, as described for the {doc}`emulator <emulator>`.
+- `-s PORT|DEVICE`: with `CONFIG_UART_POSIX_SERIAL`, connect the general
+  purpose UART, which an application talks to a peer on the host with, to a
+  TCP port on the local host or a serial device.
 - `-a ADDRESS`: with `CONFIG_NIMBLE_ID_ADDR_POSIX`, the random static Bluetooth
   address the watch uses (`XX:XX:XX:XX:XX:XX`, its two top bits set) instead
   of its controller's.
@@ -154,8 +157,8 @@ per SDK function, generated from the SDK's `pebble.h` by
 app's RAM are mapped to the host, firmware objects outside it are handed to
 the app as handles, structures whose layout differs are converted field by
 field, and function pointers become host trampolines that call back into
-the app. Variadic functions are converted by hand in `pebble/samsa`. The
-firmware asks the process runtime (`process_management/process_runtime.h`)
+the app. Variadic functions are converted by hand in `pebble/src/samsa`. The
+firmware asks the process runtime (`pebble/process_management/process_runtime.h`)
 for a process's addresses, its SDK table and how to run it, and Samsa
 provides one in which processes not built into the firmware are
 interpreted.

@@ -3,15 +3,16 @@
 
 pebble_unit_test(test_compositor
   SOURCES
-    pebble/applib/graphics/gtypes.c
-    pebble/services/compositor/compositor.c
+    pebble/subsys/graphics/draw/gtypes.c
+    pebble/src/services/compositor/compositor.c
+  FUZZ
 )
 
 pebble_unit_test(test_compositor_display
   SOURCES
     drivers/base/device.c
     drivers/display/display.c
-    pebble/services/compositor/compositor_display.c
+    pebble/src/services/compositor/compositor_display.c
   DEFINES
     CONFIG_DEVICE_LOG_LEVEL=0
     CONFIG_DRIVER_DISPLAY_LOG_LEVEL=0

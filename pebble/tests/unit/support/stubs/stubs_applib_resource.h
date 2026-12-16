@@ -7,15 +7,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#include <resource/resource.h>
-
-bool applib_resource_track_mmapped(const void *bytes);
+#include <pebble/resource/resource.h>
 
 bool applib_resource_is_mmapped(const void *bytes);
-
-bool applib_resource_munmap(const void *bytes);
-
-bool applib_resource_munmap_all();
 
 void applib_resource_munmap_or_free(void *bytes);
 

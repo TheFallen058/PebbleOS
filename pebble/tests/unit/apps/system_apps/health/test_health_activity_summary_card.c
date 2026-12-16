@@ -1,30 +1,33 @@
 /* SPDX-FileCopyrightText: 2024 Google LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include <shell/prefs.h>
+#include "fake_pfs.h"
+#include "test_health_app_includes.h"
+
 #include <pbl/kernel/time.h>
 #include <pbl/util/units.h>
-#include "fake_pfs.h"
-#include <apps/system/health/weight_detail_card.h>
-#include <apps/system/health/weight_entry_ui.h>
-#include <apps/system/health/weight_entry_window.h>
-#include <apps/system/health/weight_summary_card.h>
-#include "test_health_app_includes.h"
 
 #include <apps/system/health/activity_detail_card.h>
 #include <apps/system/health/activity_summary_card.h>
 #include <apps/system/health/data.h>
-#include <apps/system/health/data_private.h>
 #include <apps/system/health/detail_card.h>
+#include <apps/system/health/weight_detail_card.h>
+#include <apps/system/health/weight_entry_ui.h>
+#include <apps/system/health/weight_entry_window.h>
+#include <apps/system/health/weight_summary_card.h>
+#include <pebble/applib/graphics/context.h>
+#include <pebble/applib/graphics/fonts.h>
+#include <pebble/applib/graphics/framebuffer.h>
+#include <pebble/shell/prefs.h>
 
 // Setup and Teardown
 ////////////////////////////////////
 
-static GContext s_ctx;
+static GTextContext s_ctx;
 static FrameBuffer s_fb;
 
 GContext *graphics_context_get_current_context(void) {
-  return &s_ctx;
+  return &s_ctx.gcontext;
 }
 
 void health_weight_entry_window_push(uint16_t initial_weight_dag,
@@ -45,8 +48,8 @@ PBL_TEST_SETUP(health_activity_summary_card) {
   // Setup graphics context
   framebuffer_init(&s_fb, &(GSize){PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT});
   framebuffer_clear(&s_fb);
-  graphics_context_init(&s_ctx, &s_fb, GContextInitializationMode_App);
-  s_app_state_get_graphics_context = &s_ctx;
+  graphics_text_context_init(&s_ctx, &s_fb, GContextInitializationMode_App);
+  s_app_state_get_graphics_context = &s_ctx.gcontext;
 
   // Setup resources
   fake_spi_flash_init(0 /* offset */, 0x1000000 /* length */);
@@ -76,7 +79,7 @@ static void prv_create_card_and_render(HealthData *health_data) {
   layer_add_child(window_layer, card_layer);
   window_set_background_color(&window, health_activity_summary_card_get_bg_color(card_layer));
   window_set_on_screen(&window, true, true);
-  window_render(&window, &s_ctx);
+  window_render(&window, &s_ctx.gcontext);
 }
 
 static void prv_create_weight_summary_and_render(HealthData *health_data) {
@@ -88,7 +91,7 @@ static void prv_create_weight_summary_and_render(HealthData *health_data) {
   layer_add_child(window_layer, card_layer);
   window_set_background_color(&window, health_weight_summary_card_get_bg_color(card_layer));
   window_set_on_screen(&window, true, true);
-  window_render(&window, &s_ctx);
+  window_render(&window, &s_ctx.gcontext);
   health_weight_summary_card_destroy(card_layer);
   window_deinit(&window);
 }
@@ -96,7 +99,7 @@ static void prv_create_weight_summary_and_render(HealthData *health_data) {
 static void prv_create_weight_detail_and_render(HealthData *health_data) {
   Window *window = health_weight_detail_card_create(health_data);
   window_set_on_screen(window, true, true);
-  window_render(window, &s_ctx);
+  window_render(window, &s_ctx.gcontext);
   window_set_on_screen(window, false, false);
   health_weight_detail_card_destroy(window);
 }
@@ -119,7 +122,7 @@ static void prv_render_weight_period(uint8_t older_days, uint8_t newer_days) {
 
 PBL_TEST(health_activity_summary_card, render_no_data) {
   prv_create_card_and_render(&(HealthData){});
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_profile_only) {
@@ -127,7 +130,7 @@ PBL_TEST(health_activity_summary_card, weight_profile_only) {
     .profile_weight_dag = 7730,
   };
   prv_create_weight_summary_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_profile_metric) {
@@ -136,19 +139,19 @@ PBL_TEST(health_activity_summary_card, weight_profile_metric) {
     .profile_weight_dag = 7730,
   };
   prv_create_weight_summary_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_entry_metric) {
-  health_weight_entry_ui_draw(&s_ctx, &s_ctx.dest_bitmap.bounds, 773, 300, 2000, "ADD WEIGHT",
-                              "kg", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  health_weight_entry_ui_draw(&s_ctx.gcontext, &s_ctx.gcontext.dest_bitmap.bounds, 773, 300, 2000,
+                              "ADD WEIGHT", "kg", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_entry_imperial) {
-  health_weight_entry_ui_draw(&s_ctx, &s_ctx.dest_bitmap.bounds, 1704, 661, 4409, "ADD WEIGHT",
-                              "lb", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  health_weight_entry_ui_draw(&s_ctx.gcontext, &s_ctx.gcontext.dest_bitmap.bounds, 1704, 661, 4409,
+                              "ADD WEIGHT", "lb", FONT_KEY_BITHAM_34_MEDIUM_NUMBERS);
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_latest_entry) {
@@ -158,7 +161,7 @@ PBL_TEST(health_activity_summary_card, weight_latest_entry) {
     .weight_sample_count = 1,
   };
   prv_create_weight_summary_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_summary_one_day_ago) {
@@ -168,7 +171,7 @@ PBL_TEST(health_activity_summary_card, weight_summary_one_day_ago) {
     .weight_sample_count = 1,
   };
   prv_create_weight_summary_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_summary_five_days_ago) {
@@ -178,7 +181,7 @@ PBL_TEST(health_activity_summary_card, weight_summary_five_days_ago) {
     .weight_sample_count = 1,
   };
   prv_create_weight_summary_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_one_entry) {
@@ -188,7 +191,7 @@ PBL_TEST(health_activity_summary_card, weight_one_entry) {
     .weight_sample_count = 1,
   };
   prv_create_weight_detail_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_two_entries) {
@@ -201,7 +204,7 @@ PBL_TEST(health_activity_summary_card, weight_two_entries) {
     .weight_sample_count = 2,
   };
   prv_create_weight_detail_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_detail_empty) {
@@ -209,7 +212,7 @@ PBL_TEST(health_activity_summary_card, weight_detail_empty) {
     .profile_weight_dag = 7730,
   };
   prv_create_weight_detail_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_history) {
@@ -225,42 +228,42 @@ PBL_TEST(health_activity_summary_card, weight_history) {
     .weight_sample_count = 4,
   };
   prv_create_weight_detail_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_period_yesterday_today) {
   prv_render_weight_period(1, 0);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_period_five_days_today) {
   prv_render_weight_period(5, 0);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_period_five_and_four_days) {
   prv_render_weight_period(5, 4);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_period_twenty_days_today) {
   prv_render_weight_period(20, 0);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_period_fifty_days_today) {
   prv_render_weight_period(50, 0);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_period_fifty_and_four_days) {
   prv_render_weight_period(50, 4);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, weight_no_recent_entries) {
   prv_render_weight_period(60, 50);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, no_current_steps) {
@@ -277,7 +280,7 @@ PBL_TEST(health_activity_summary_card, no_current_steps) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_behind_typical1) {
@@ -294,7 +297,7 @@ PBL_TEST(health_activity_summary_card, render_current_behind_typical1) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_behind_typical2) {
@@ -311,7 +314,7 @@ PBL_TEST(health_activity_summary_card, render_current_behind_typical2) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_behind_typical3) {
@@ -328,7 +331,7 @@ PBL_TEST(health_activity_summary_card, render_current_behind_typical3) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_behind_typical4) {
@@ -345,7 +348,7 @@ PBL_TEST(health_activity_summary_card, render_current_behind_typical4) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_behind_typical5) {
@@ -362,7 +365,7 @@ PBL_TEST(health_activity_summary_card, render_current_behind_typical5) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_equals_typical) {
@@ -379,7 +382,7 @@ PBL_TEST(health_activity_summary_card, render_current_equals_typical) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_above_typical1) {
@@ -396,7 +399,7 @@ PBL_TEST(health_activity_summary_card, render_current_above_typical1) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_above_typical2) {
@@ -413,7 +416,7 @@ PBL_TEST(health_activity_summary_card, render_current_above_typical2) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_above_typical3) {
@@ -430,7 +433,7 @@ PBL_TEST(health_activity_summary_card, render_current_above_typical3) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_above_typical4) {
@@ -447,7 +450,7 @@ PBL_TEST(health_activity_summary_card, render_current_above_typical4) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_above_typical5) {
@@ -464,7 +467,7 @@ PBL_TEST(health_activity_summary_card, render_current_above_typical5) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
 
 PBL_TEST(health_activity_summary_card, render_current_above_expected) {
@@ -481,5 +484,5 @@ PBL_TEST(health_activity_summary_card, render_current_above_expected) {
   };
 
   prv_create_card_and_render(&health_data);
-  pbl_test_check(gbitmap_pbi_eq(&s_ctx.dest_bitmap, TEST_PBI_FILE));
+  pbl_test_check(gbitmap_pbi_eq(&s_ctx.gcontext.dest_bitmap, TEST_PBI_FILE));
 }
