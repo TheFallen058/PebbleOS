@@ -23,6 +23,7 @@ peer and disconnecting from it is done with the link.
 | Function | Does |
 | --- | --- |
 | `pbl_bt_handsfree_answer()`, `pbl_bt_handsfree_hangup()`, `pbl_bt_handsfree_dial()` | Answer the incoming call, reject it or end the one in course, place one, with a given peer or the one the commands go to |
+| `pbl_bt_handsfree_set_assistant()` | Starts or stops the voice assistant of a peer, which brings its audio as that of a call |
 | `pbl_bt_handsfree_set_volume()`, `pbl_bt_handsfree_set_mic_gain()` | Set the volume and the microphone gain, 0 to 15, and tell the peer |
 | `pbl_bt_handsfree_set_audio()` | Takes the audio of the call of a peer, or gives it back to the peer |
 | `pbl_bt_handsfree_set_aec()` | Turns the echo canceller on or off, with `CONFIG_BT_HANDSFREE_AEC` |

@@ -676,6 +676,24 @@ int pbl_bt_handsfree_dial(const uint8_t *addr, const char *number) {
   return ble_br_gap_call(prv_dial_call, &args);
 }
 
+static int prv_set_assistant_call(void *arg) {
+  const struct command_args *args = arg;
+  struct peer *peer = prv_target(args->addr);
+
+  if (peer == nullptr) {
+    return -ENOTCONN;
+  }
+
+  return prv_sent(peer,
+                  ble_br_hfp_hf_send_at(peer->link_handle, args->on ? "AT+BVRA=1" : "AT+BVRA=0"));
+}
+
+int pbl_bt_handsfree_set_assistant(const uint8_t *addr, bool on) {
+  struct command_args args = {.addr = addr, .on = on};
+
+  return ble_br_gap_call(prv_set_assistant_call, &args);
+}
+
 /* Tells a gain to the peer the commands go to. Without one the host keeps it for the next. */
 static int prv_set_gain(uint8_t gain, bool mic) {
   struct peer *peer = s_active;
