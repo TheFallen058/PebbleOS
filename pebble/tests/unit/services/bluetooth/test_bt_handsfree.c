@@ -126,6 +126,9 @@ static int s_answer_ret;
 static int s_answer_count;
 static int s_hangup_ret;
 static int s_hangup_count;
+static int s_assistant_ret;
+static int s_assistant_count;
+static bool s_assistant_on;
 static int s_set_audio_count;
 static bool s_set_audio_on;
 static const uint8_t *s_set_audio_addr;
@@ -150,6 +153,12 @@ int pbl_bt_handsfree_answer(const uint8_t *addr) {
 int pbl_bt_handsfree_hangup(const uint8_t *addr) {
   s_hangup_count++;
   return s_hangup_ret;
+}
+
+int pbl_bt_handsfree_set_assistant(const uint8_t *addr, bool on) {
+  s_assistant_count++;
+  s_assistant_on = on;
+  return s_assistant_ret;
 }
 
 int pbl_bt_handsfree_set_audio(const uint8_t *addr, bool on) {
@@ -266,6 +275,7 @@ static void prv_reset_counters(void) {
   memset(s_events, 0, sizeof(s_events));
   s_set_audio_count = 0;
   s_answer_count = 0;
+  s_assistant_count = 0;
   s_hangup_count = 0;
   s_high_load_requests = 0;
   s_high_load_releases = 0;
@@ -294,6 +304,7 @@ PBL_TEST_SETUP(bt_handsfree) {
   s_confirm_count = 0;
   s_hf_init_ret = 0;
   s_answer_ret = 0;
+  s_assistant_ret = 0;
   s_hangup_ret = 0;
   s_status_ret = 0;
   s_status = (struct pbl_bt_handsfree_status){};
@@ -692,6 +703,113 @@ PBL_TEST(bt_handsfree, service_lost_during_a_call) {
   prv_audio_connected();
   pbl_test_assert_eq(s_set_audio_count, 1);
   pbl_test_assert(!s_set_audio_on);
+}
+
+// Audio the phone brings now is given back to it.
+static void prv_assert_audio_refused(void) {
+  s_set_audio_count = 0;
+  prv_audio_connected();
+  pbl_test_assert_eq(s_set_audio_count, 1);
+  pbl_test_assert(!s_set_audio_on);
+}
+
+PBL_TEST(bt_handsfree, assistant_until_the_phone_ends_it) {
+  struct pbl_delayed_work *work;
+
+  prv_init(true);
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  pbl_test_assert(s_assistant_on);
+
+  prv_audio_connected();
+  pbl_test_assert_eq(s_set_audio_count, 0);
+  pbl_test_assert_eq(s_high_load_requests, 1);
+
+  // The audio came in time: it goes on.
+  s_status.audio = true;
+  work = fake_work_get_next();
+  pbl_test_assert(work != nullptr);
+  fake_work_fire(work);
+  prv_audio_connected();
+  pbl_test_assert_eq(s_set_audio_count, 0);
+
+  prv_simple(PBL_BT_HANDSFREE_EVENT_AUDIO_DISCONNECTED);
+  prv_assert_audio_refused();
+  // Not a call.
+  pbl_test_assert_eq(s_event_count, 0);
+}
+
+PBL_TEST(bt_handsfree, assistant_stopped_here) {
+  prv_init(true);
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  prv_audio_connected();
+
+  // The microphone is closed even if the phone cannot be told.
+  s_assistant_ret = -EBUSY;
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -EBUSY);
+  pbl_test_assert(!s_assistant_on);
+  pbl_test_assert_eq(s_set_audio_count, 1);
+  pbl_test_assert(!s_set_audio_on);
+  prv_assert_audio_refused();
+}
+
+PBL_TEST(bt_handsfree, assistant_that_does_not_start) {
+  struct pbl_delayed_work *work;
+
+  prv_init(true);
+
+  // Not told.
+  s_assistant_ret = -EIO;
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -EIO);
+  prv_assert_audio_refused();
+  s_assistant_ret = 0;
+
+  // Refused by the phone.
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  prv_hf_event((struct pbl_bt_handsfree_event){
+    .type = PBL_BT_HANDSFREE_EVENT_COMMAND,
+    .command = {.result = PBL_BT_HANDSFREE_RESULT_REJECTED},
+  });
+  prv_assert_audio_refused();
+
+  // Accepted, without audio.
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  prv_hf_event((struct pbl_bt_handsfree_event){
+    .type = PBL_BT_HANDSFREE_EVENT_COMMAND,
+    .command = {.result = PBL_BT_HANDSFREE_RESULT_ACCEPTED},
+  });
+  work = fake_work_get_next();
+  pbl_test_assert(work != nullptr);
+  pbl_test_assert_eq(fake_work_timeout_ms(work), 10000);
+  fake_work_fire(work);
+  prv_assert_audio_refused();
+
+  // Audio that fails.
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  prv_simple(PBL_BT_HANDSFREE_EVENT_AUDIO_FAILED);
+  prv_assert_audio_refused();
+}
+
+PBL_TEST(bt_handsfree, call_takes_over_from_the_assistant) {
+  prv_init(true);
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  prv_audio_connected();
+
+  // The caller does not hear the microphone before the call is answered.
+  prv_call(PBL_BT_HANDSFREE_CALL_INCOMING, "123");
+  pbl_test_assert_eq(s_set_audio_count, 1);
+  pbl_test_assert(!s_set_audio_on);
+  prv_assert_audio_refused();
+
+  // Nor is the assistant started during a call.
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -EBUSY);
+  pbl_test_assert_eq(s_assistant_count, 1);
+}
+
+PBL_TEST(bt_handsfree, no_assistant_without_a_phone) {
+  prv_init(true);
+  s_status_ret = -ENOENT;
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -ENOTCONN);
+  pbl_test_assert_eq(s_assistant_count, 0);
 }
 
 PBL_TEST(bt_handsfree, audio_disconnected_without_caps) {

@@ -17,7 +17,8 @@
  * the other sources.
  *
  * The audio of a call is only taken once the call was answered here: the audio of any other
- * call is given back to the phone.
+ * call is given back to the phone. So is any audio without a call, but that of the voice
+ * assistant of the phone once it was started here.
  *
  * The phone can only connect while the calls are turned on, which they are not by default: the
  * device does not listen over Classic otherwise.
@@ -79,5 +80,13 @@ int bt_handsfree_answer(void);
  * @return 0 if the phone was told, or a negative errno.
  */
 int bt_handsfree_hangup(void);
+
+/**
+ * @brief Start the voice assistant of the phone, with its audio on the device, or stop it if it
+ *        was started here.
+ *
+ * @return 0 if the phone was told, @c -EBUSY during a call, or another negative errno.
+ */
+int bt_handsfree_toggle_assistant(void);
 
 /** @} */

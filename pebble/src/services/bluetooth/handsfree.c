@@ -1,6 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <errno.h>
 #include <stdatomic.h>
 
 #include <pbl/bluetooth/handsfree.h>
@@ -27,6 +28,9 @@ PBL_LOG_MODULE_DECLARE(service_bluetooth, CONFIG_SERVICE_BLUETOOTH_LOG_LEVEL);
 /* A phone brings the audio of a call by itself well within this of the call changing. */
 #define PHONE_AUDIO_MS 1500
 
+/* How long the phone has to bring the audio of its assistant. */
+#define ASSISTANT_AUDIO_MS 10000
+
 /* What the audio path asks for: the speaker is right next to the microphone. */
 static struct pbl_bt_handsfree_config s_config = {
   .mic_gain_mdb = 36000,
@@ -44,7 +48,7 @@ static PBL_MUTEX_DEFINE(s_lock);
 static bool s_enabled;
 static bool s_running;
 static atomic_bool s_connected;
-/* Set once a call is answered here, until that call ends. */
+/* Set once a call is answered or the assistant started here, until that ends. */
 static atomic_bool s_audio_wanted;
 /* Only the host thread touches what follows. */
 static enum pbl_bt_handsfree_call s_call;
@@ -55,6 +59,8 @@ static bool s_high_load;
 
 static void prv_take_audio(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_take_audio_work, prv_take_audio);
+static void prv_assistant_timeout(struct pbl_work *work);
+static PBL_DELAYED_WORK_DEFINE(s_assistant_timeout_work, prv_assistant_timeout);
 
 static void prv_put_phone_event(PhoneEventType type, const char *number, const char *name) {
   PebblePhoneEvent event = {
@@ -97,6 +103,23 @@ static void prv_take_audio(struct pbl_work *work) {
   (void)pbl_bt_handsfree_set_audio(nullptr, true);
 }
 
+/* The phone did not bring the audio of the assistant: what it brings later is something else. */
+static void prv_assistant_timeout(struct pbl_work *work) {
+  struct pbl_bt_handsfree_status status;
+
+  if (pbl_bt_handsfree_get_status(nullptr, &status) == 0 &&
+      status.call == PBL_BT_HANDSFREE_CALL_IDLE && !status.audio) {
+    atomic_store(&s_audio_wanted, false);
+  }
+}
+
+/* Without a call, the audio wanted is that of the assistant. */
+static void prv_assistant_ended(void) {
+  if (s_call == PBL_BT_HANDSFREE_CALL_IDLE) {
+    atomic_store(&s_audio_wanted, false);
+  }
+}
+
 static void prv_handle_call(const struct pbl_bt_handsfree_event *event) {
   const enum pbl_bt_handsfree_call previous = s_call;
 
@@ -106,7 +129,10 @@ static void prv_handle_call(const struct pbl_bt_handsfree_event *event) {
 
   switch (s_call) {
     case PBL_BT_HANDSFREE_CALL_INCOMING:
-      atomic_store(&s_audio_wanted, false);
+      /* The microphone does not stay open from the assistant to a call not answered yet. */
+      if (atomic_exchange(&s_audio_wanted, false) && previous == PBL_BT_HANDSFREE_CALL_IDLE) {
+        (void)pbl_bt_handsfree_set_audio(nullptr, false);
+      }
       /* The call in course ended with another one waiting. */
       if (previous == PBL_BT_HANDSFREE_CALL_ACTIVE) {
         prv_put_phone_event(PhoneEventType_End, nullptr, nullptr);
@@ -202,10 +228,18 @@ static void prv_handsfree_event(const struct pbl_bt_handsfree_event *event, void
     case PBL_BT_HANDSFREE_EVENT_AUDIO_FAILED:
       PBL_LOG_WRN("Call audio failed (%d), streams %d", event->audio_failed.status,
                   (int)event->audio_failed.streams);
+      prv_assistant_ended();
       break;
     case PBL_BT_HANDSFREE_EVENT_AUDIO_DISCONNECTED:
       PBL_LOG_INFO("Call audio disconnected");
       prv_handle_audio_disconnected();
+      prv_assistant_ended();
+      break;
+    case PBL_BT_HANDSFREE_EVENT_COMMAND:
+      if (event->command.result != PBL_BT_HANDSFREE_RESULT_ACCEPTED) {
+        PBL_LOG_WRN("Command failed (%d)", (int)event->command.result);
+        prv_assistant_ended();
+      }
       break;
     default:
       break;
@@ -368,8 +402,38 @@ int bt_handsfree_hangup(void) {
   return ret;
 }
 
+int bt_handsfree_toggle_assistant(void) {
+  struct pbl_bt_handsfree_status status;
+  bool on;
+  int ret;
+
+  if (pbl_bt_handsfree_get_status(nullptr, &status) != 0) {
+    return -ENOTCONN;
+  }
+  if (status.call != PBL_BT_HANDSFREE_CALL_IDLE) {
+    return -EBUSY;
+  }
+
+  on = !atomic_load(&s_audio_wanted);
+  atomic_store(&s_audio_wanted, on);
+  ret = pbl_bt_handsfree_set_assistant(nullptr, on);
+  if (!on) {
+    /* Whatever the phone makes of it, the microphone is closed. */
+    (void)pbl_bt_handsfree_set_audio(nullptr, false);
+  } else if (ret == 0) {
+    (void)pbl_delayed_work_reschedule(&pbl_sys_workq, &s_assistant_timeout_work,
+                                      PBL_MSEC(ASSISTANT_AUDIO_MS));
+  } else {
+    atomic_store(&s_audio_wanted, false);
+  }
+  if (ret != 0) {
+    PBL_LOG_ERR("Could not tell the assistant (%d)", ret);
+  }
+
+  return ret;
+}
+
 #ifdef CONFIG_SHELL
-#include <errno.h>
 #include <string.h>
 
 #include <pbl/shell/shell.h>
