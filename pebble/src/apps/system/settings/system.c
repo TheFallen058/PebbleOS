@@ -90,6 +90,7 @@ enum {
 #endif
 #ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
   DebuggingItemHandsfreeCalls,
+  DebuggingItemPhoneAssistant,
 #endif
   DebuggingItem_Count,
 };
@@ -551,6 +552,7 @@ static const char *s_debugging_titles[DebuggingItem_Count] = {
 #endif
 #ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
   [DebuggingItemHandsfreeCalls] = pbl_i18n_noop("Hands-free Calls"),
+  [DebuggingItemPhoneAssistant] = pbl_i18n_noop("Phone Assistant"),
 #endif
 };
 
@@ -611,6 +613,9 @@ static void prv_debugging_draw_row_callback(GContext *ctx, const Layer *cell_lay
   else if (cell_index->row == DebuggingItemHandsfreeCalls) {
     subtitle_text =
         bt_handsfree_is_enabled() ? pbl_i18n_get("Enabled", data) : pbl_i18n_get("Disabled", data);
+  } else if (cell_index->row == DebuggingItemPhoneAssistant) {
+    subtitle_text = bt_handsfree_is_connected() ? pbl_i18n_get("Start / stop", data)
+                                                : pbl_i18n_get("Not connected", data);
   }
 #endif
   menu_cell_basic_draw(ctx, cell_layer, title, subtitle_text, nullptr);
@@ -669,6 +674,9 @@ static void prv_debugging_select_callback(MenuLayer *menu_layer, MenuIndex *cell
 #ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
     case DebuggingItemHandsfreeCalls:
       bt_handsfree_set_enabled(!bt_handsfree_is_enabled());
+      break;
+    case DebuggingItemPhoneAssistant:
+      (void)bt_handsfree_toggle_assistant();
       break;
 #endif
     default:
