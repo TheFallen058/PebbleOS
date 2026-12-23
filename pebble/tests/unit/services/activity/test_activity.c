@@ -158,7 +158,9 @@ bool sys_hrm_manager_set_features(HRMSessionRef session, HRMFeature features) {
   return true;
 }
 
+static int s_num_wearer_moved;
 void hrm_manager_handle_wearer_moved(void) {
+  s_num_wearer_moved++;
 }
 
 bool hrm_manager_has_continuous_green_subscriber(void) {
@@ -416,6 +418,7 @@ typedef struct {
   time_t last_sleep_utc;
 
   uint8_t orientation;
+  uint8_t minute_steps;
 
   uint16_t sleep_awake_minutes;
 
@@ -636,6 +639,7 @@ void activity_algorithm_minute_handler(time_t utc_sec, AlgMinuteRecord *record_o
   s_test_alg_state.last_sleep_utc = utc_sec;
 
   record_out->data.base.orientation = s_test_alg_state.orientation;
+  record_out->data.base.steps = s_test_alg_state.minute_steps;
 }
 
 bool activity_algorithm_minute_file_info(bool compact_first, uint32_t *num_records,
@@ -2712,6 +2716,27 @@ PBL_TEST(activity, hrm_sampling_period) {
 
 // ---------------------------------------------------------------------------------------
 // Test that average heart rate is reported correctly
+PBL_TEST(activity, movement_ends_hrm_off_wrist_backoff) {
+  activity_start_tracking(false /*test_mode*/);
+  fake_sys_work_callbacks_invoke_pending();
+  s_test_alg_state.orientation = 0x11;
+  prv_minute_sys_work_cb(nullptr);
+  s_num_wearer_moved = 0;
+
+  // A still minute
+  prv_minute_sys_work_cb(nullptr);
+  pbl_test_assert_eq(s_num_wearer_moved, 0);
+
+  s_test_alg_state.orientation = 0x22;
+  prv_minute_sys_work_cb(nullptr);
+  pbl_test_assert_eq(s_num_wearer_moved, 1);
+
+  s_test_alg_state.minute_steps = 1;
+  prv_minute_sys_work_cb(nullptr);
+  pbl_test_assert_eq(s_num_wearer_moved, 2);
+}
+
+// ---------------------------------------------------------------------------------------
 PBL_TEST(activity, hrm_median) {
   int32_t median, total_weight;
 
