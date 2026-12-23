@@ -1334,6 +1334,30 @@ PBL_TEST(hrm_manager, brief_off_wrist_keeps_sampling) {
   sys_hrm_manager_unsubscribe(session_ref);
 }
 
+PBL_TEST(hrm_manager, pending_wear_does_not_confirm_off_wrist) {
+  HRMSessionRef session_ref = prv_subscribe_background_live_hr();
+  const HRMData pending_data = {
+    .features = HRMFeature_BPM,
+    .off_wrist = true,
+    .wear_pending = true,
+  };
+
+  hrm_manager_new_data_cb(&pending_data);
+  prv_advance_time_ms(HRM_OFF_WRIST_CONFIRM_SEC * PBL_MSEC_PER_SEC);
+  hrm_manager_new_data_cb(&pending_data);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(hrm_ppg_is_running());
+
+  // The confirmation starts at the first verdict
+  hrm_manager_new_data_cb(&s_off_wrist_data);
+  fake_sys_work_callbacks_invoke_pending();
+  pbl_test_assert(hrm_ppg_is_running());
+  prv_confirm_off_wrist();
+  pbl_test_assert(!hrm_ppg_is_running());
+
+  sys_hrm_manager_unsubscribe(session_ref);
+}
+
 PBL_TEST(hrm_manager, off_wrist_backoff_doubles_up_to_max) {
   HRMSessionRef session_ref = prv_subscribe_background_live_hr();
 

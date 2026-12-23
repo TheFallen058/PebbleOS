@@ -303,6 +303,8 @@ typedef struct {
   HRMFeature features;
   /** The watch is off the wrist; the readings carry no value. */
   bool off_wrist;
+  /** No wear verdict since the sensor started; off_wrist holds the one of an earlier run. */
+  bool wear_pending;
 
   /** Heart rate, in beats per minute. */
   uint8_t hrm_bpm;

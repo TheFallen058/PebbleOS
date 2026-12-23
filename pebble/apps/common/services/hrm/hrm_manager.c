@@ -270,6 +270,9 @@ static bool prv_track_off_wrist(const HRMData *data, uint64_t cur_ticks) {
   if (!(data->features & (HRMFeature_BPM | HRMFeature_HRV)) || (data->features & HRMFeature_SpO2)) {
     return false;
   }
+  if (data->wear_pending) {
+    return false;
+  }
   if (!data->off_wrist) {
     // Seen while an app keeps the sensor on during a backoff
     const bool was_paused = cur_ticks < s_manager_state.off_wrist_backoff_until_ticks;
