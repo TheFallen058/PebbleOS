@@ -10,6 +10,7 @@
 #include <pbl/bluetooth/pairability.h>
 #include <pbl/bluetooth/pairing_confirm.h>
 
+#include <host/ble_br_gap.h>
 #include <host/ble_hs.h>
 #include <host/ble_sm.h>
 #include <pbl_test.h>
@@ -73,6 +74,27 @@ int ble_store_util_delete_peer(const ble_addr_t *peer_id_addr) {
 static uint16_t s_injected_handle;
 static struct ble_sm_io s_injected;
 static int s_num_injected;
+
+#define HANDLE_CLASSIC 0x80
+
+static const uint8_t s_classic_addr[6] = {6, 5, 4, 3, 2, 1};
+static int s_num_classic_confirmed;
+static bool s_classic_accept;
+
+int ble_br_gap_conn_find(uint16_t conn_handle, struct ble_br_gap_conn_desc *out_desc) {
+  if (conn_handle != HANDLE_CLASSIC) {
+    return BLE_HS_ENOTCONN;
+  }
+  memcpy(out_desc->addr, s_classic_addr, sizeof(out_desc->addr));
+  return 0;
+}
+
+int ble_br_gap_user_confirm(const uint8_t *addr, bool accept) {
+  pbl_test_assert_mem_eq(addr, s_classic_addr, sizeof(s_classic_addr));
+  s_num_classic_confirmed++;
+  s_classic_accept = accept;
+  return 0;
+}
 
 int ble_sm_inject_io(uint16_t conn_handle, struct ble_sm_io *pkey) {
   s_injected_handle = conn_handle;
@@ -183,6 +205,7 @@ PBL_TEST_SETUP(bt_gap) {
   s_num_unregisters = 0;
   s_num_deleted_peers = 0;
   s_num_injected = 0;
+  s_num_classic_confirmed = 0;
   s_name_cb = nullptr;
   s_num_name_reads = 0;
   s_num_requests = 0;
@@ -372,4 +395,11 @@ PBL_TEST(bt_gap, pairing_confirm_injects_the_answer) {
   pbl_bt_pairing_confirm(HANDLE_BONDED, false);
   pbl_test_assert_eq(s_injected_handle, HANDLE_BONDED);
   pbl_test_assert(!s_injected.numcmp_accept);
+}
+
+PBL_TEST(bt_gap, pairing_confirm_over_classic) {
+  pbl_bt_pairing_confirm(HANDLE_CLASSIC, true);
+  pbl_test_assert_eq(s_num_classic_confirmed, 1);
+  pbl_test_assert(s_classic_accept);
+  pbl_test_assert_eq(s_num_injected, 0);
 }

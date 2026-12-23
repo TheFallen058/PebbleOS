@@ -17,8 +17,6 @@
 
 PBL_LOG_MODULE_DECLARE(bt, CONFIG_BT_LOG_LEVEL);
 
-PBL_ITERABLE_SECTION_DECLARE(const struct pbl_bt_pairing_listener, bt_pairing);
-
 static char s_peer_name[PBL_BT_DEVICE_NAME_BUFFER_SIZE];
 /* The connection whose name is read into s_peer_name. */
 static uint16_t s_peer_name_conn_handle = BLE_HS_CONN_HANDLE_NONE;
@@ -58,11 +56,7 @@ static void prv_end_pairing(uint16_t conn_handle, bool success) {
   }
 
   s_pairing_conn_handle = BLE_HS_CONN_HANDLE_NONE;
-  PBL_ITERABLE_SECTION_FOREACH(const struct pbl_bt_pairing_listener, bt_pairing, listener) {
-    if (listener->completed != nullptr) {
-      listener->completed(conn_handle, success);
-    }
-  }
+  pbl_bt_pairing_notify_completed(conn_handle, success);
 }
 
 /* A link dropped while pairing raises no pairing complete event. */
@@ -89,11 +83,7 @@ static void prv_handle_passkey(const struct ble_gap_event *event) {
   if (event->passkey.conn_handle == s_peer_name_conn_handle && s_peer_name[0] != '\0') {
     name = s_peer_name;
   }
-  PBL_ITERABLE_SECTION_FOREACH(const struct pbl_bt_pairing_listener, bt_pairing, listener) {
-    if (listener->request != nullptr) {
-      listener->request(event->passkey.conn_handle, name, passkey);
-    }
-  }
+  pbl_bt_pairing_notify_request(event->passkey.conn_handle, name, passkey);
 }
 
 static int prv_handle_pairing_request(const struct ble_gap_event *event) {
