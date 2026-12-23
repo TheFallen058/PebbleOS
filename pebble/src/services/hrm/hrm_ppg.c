@@ -115,6 +115,8 @@ static struct {
   uint32_t accel_next;
   uint32_t accel_phase;
   bool is_wear;
+  /* No verdict since the last start, is_wear is from an earlier run. */
+  bool wear_pending;
   bool spo2_assumed_wear;
   bool wear_before_spo2;
 } s_ppg = {
@@ -156,7 +158,7 @@ int64_t hrm_ppg_value_to_pa(enum hrm_ppg_role role, uint8_t rx, int32_t value) {
 }
 
 void hrm_ppg_report_bpm(uint8_t bpm, uint8_t confidence) {
-  HRMData data = {.features = HRMFeature_BPM};
+  HRMData data = {.features = HRMFeature_BPM, .wear_pending = s_ppg.wear_pending};
 
   PBL_LOG_DBG("BPM %" PRIu8 " (confidence %" PRIu8 ", wear %u)", bpm, confidence, s_ppg.is_wear);
 
@@ -192,14 +194,18 @@ void hrm_ppg_report_hrv(const int32_t *rri_ms, uint8_t num, uint8_t confidence) 
   PBL_LOG_DBG("HRV n=%u (confidence %" PRIu8 ", wear %u)", num, confidence, s_ppg.is_wear);
 
   if (!s_ppg.is_wear) {
-    const HRMData data = {.features = HRMFeature_HRV, .off_wrist = true};
+    const HRMData data = {
+      .features = HRMFeature_HRV,
+      .off_wrist = true,
+      .wear_pending = s_ppg.wear_pending,
+    };
 
     hrm_manager_new_data_cb(&data);
     return;
   }
 
   for (uint8_t i = 0U; i < num; i++) {
-    HRMData data = {.features = HRMFeature_HRV};
+    HRMData data = {.features = HRMFeature_HRV, .wear_pending = s_ppg.wear_pending};
 
     if ((rri_ms[i] <= 0) || (rri_ms[i] > UINT16_MAX)) {
       continue;
@@ -215,6 +221,7 @@ void hrm_ppg_report_wear(bool worn) {
   PBL_LOG_DBG("Wear %u", worn);
 
   s_ppg.is_wear = worn;
+  s_ppg.wear_pending = false;
 }
 
 static void prv_set_wear_policy(bool spo2_path) {
@@ -627,6 +634,7 @@ static int prv_start_locked(HRMFeature features, bool low_latency) {
   s_ppg.generation++;
   s_ppg.process_pending = false;
   s_ppg.process_resumed = false;
+  s_ppg.wear_pending = true;
   s_ppg.running = true;
 
   ret = prv_set_streaming(session->sample_rate_hz, (int32_t)(batch_ms * MILLI));

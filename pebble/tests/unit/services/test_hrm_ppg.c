@@ -436,6 +436,26 @@ PBL_TEST(hrm_ppg, off_wrist_bpm_carries_no_value) {
   pbl_test_assert_eq(s_data[0].hrm_bpm, 0U);
 }
 
+PBL_TEST(hrm_ppg, wear_is_pending_until_a_verdict_after_start) {
+  const int32_t rri_ms[] = {800};
+
+  pbl_test_assert_eq(hrm_ppg_start(HRMFeature_BPM, false), 0);
+  hrm_ppg_report_wear(false);
+  hrm_ppg_report_bpm(72U, 90U);
+  pbl_test_assert(!s_data[0].wear_pending);
+
+  pbl_test_assert_eq(hrm_ppg_start(HRMFeature_BPM, false), 0);
+  hrm_ppg_report_bpm(72U, 90U);
+  hrm_ppg_report_hrv(rri_ms, PBL_ARRAY_SIZE(rri_ms), 90U);
+  pbl_test_assert(s_data[1].off_wrist);
+  pbl_test_assert(s_data[1].wear_pending);
+  pbl_test_assert(s_data[2].wear_pending);
+
+  hrm_ppg_report_wear(true);
+  hrm_ppg_report_bpm(72U, 90U);
+  pbl_test_assert(!s_data[3].wear_pending);
+}
+
 PBL_TEST(hrm_ppg, spo2_is_reported) {
   hrm_ppg_report_spo2(97U, 120U, 3U, false);
   hrm_ppg_report_wear(false);
