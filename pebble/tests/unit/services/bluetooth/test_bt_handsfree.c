@@ -4,8 +4,10 @@
 #include <errno.h>
 #include <string.h>
 
+#include <pbl/bluetooth/bond.h>
 #include <pbl/bluetooth/handsfree.h>
 #include <pbl/bluetooth/link.h>
+#include <pbl/bluetooth/pairing_confirm.h>
 #include <pbl/bluetooth/phonebook.h>
 #include <pbl/drivers/audio.h>
 #include <pbl/drivers/power/charger.h>
@@ -99,6 +101,68 @@ void pbl_bt_link_init(ble_br_gap_event_fn *gap_event_fn, void *arg) {
 
 void pbl_bt_link_listener_register(struct pbl_bt_link_listener *listener) {
   s_link_listener = listener;
+}
+
+#define CLASSIC_HANDLE 0x80
+
+static ble_addr_t s_bond;
+static bool s_bonded;
+static bool s_pairable;
+static int s_link_keys_deleted;
+static int s_link_connects;
+static int s_link_connect_ret;
+static int s_pair_requests;
+static char s_pair_token[8];
+static int s_pair_completions;
+static bool s_pair_success;
+
+int ble_br_gap_call(ble_br_gap_call_fn *fn, void *arg) {
+  return fn(arg);
+}
+
+int ble_br_gap_set_pairable(bool pairable) {
+  s_pairable = pairable;
+  return 0;
+}
+
+int ble_br_gap_delete_link_key(const uint8_t *addr) {
+  pbl_test_assert_mem_eq(addr, s_phone, sizeof(s_phone));
+  s_link_keys_deleted++;
+  return 0;
+}
+
+void pbl_bt_foreach_bond(pbl_bt_bond_cb_t func, void *user_data) {
+  const struct pbl_bt_bond_info info = {.addr = s_bond};
+
+  if (s_bonded) {
+    func(&info, user_data);
+  }
+}
+
+int pbl_bt_link_connect(const uint8_t *addr) {
+  pbl_test_assert_mem_eq(addr, s_phone, sizeof(s_phone));
+  // Pairing has to be allowed by the time the link is up.
+  pbl_test_assert(s_pairable);
+  s_link_connects++;
+  return s_link_connect_ret;
+}
+
+int pbl_bt_link_get_status(const uint8_t *addr, struct pbl_bt_link_status *status) {
+  *status = (struct pbl_bt_link_status){.up = true, .conn_handle = CLASSIC_HANDLE};
+  return 0;
+}
+
+void pbl_bt_pairing_notify_request(uint16_t conn_handle, const char *device_name,
+                                   const char *confirmation_token) {
+  pbl_test_assert_eq(conn_handle, CLASSIC_HANDLE);
+  strncpy(s_pair_token, confirmation_token, sizeof(s_pair_token) - 1);
+  s_pair_requests++;
+}
+
+void pbl_bt_pairing_notify_completed(uint16_t conn_handle, bool success) {
+  pbl_test_assert_eq(conn_handle, CLASSIC_HANDLE);
+  s_pair_completions++;
+  s_pair_success = success;
 }
 
 int pbl_bt_link_start(void) {
@@ -302,6 +366,15 @@ PBL_TEST_SETUP(bt_handsfree) {
   s_link_start_ret = 0;
   s_disconnected_addr = nullptr;
   s_confirm_count = 0;
+  s_bonded = true;
+  s_bond.type = BLE_ADDR_PUBLIC;
+  memcpy(s_bond.val, s_phone, sizeof(s_phone));
+  s_pairable = false;
+  s_link_keys_deleted = 0;
+  s_link_connects = 0;
+  s_link_connect_ret = 0;
+  s_pair_requests = 0;
+  s_pair_completions = 0;
   s_hf_init_ret = 0;
   s_answer_ret = 0;
   s_assistant_ret = 0;
@@ -865,4 +938,113 @@ PBL_TEST(bt_handsfree, classic_pairing_is_refused) {
   event.type = BLE_BR_GAP_EVENT_CONNECT;
   s_br_gap_fn(&event, nullptr);
   pbl_test_assert_eq(s_confirm_count, 1);
+}
+
+static void prv_pair_confirm_event(const uint8_t *addr) {
+  struct ble_br_gap_event event = {.type = BLE_BR_GAP_EVENT_USER_CONFIRM};
+
+  memcpy(event.user_confirm.addr, addr, sizeof(event.user_confirm.addr));
+  event.user_confirm.numeric_value = 1234;
+  s_br_gap_fn(&event, nullptr);
+}
+
+static void prv_pair_complete_event(int status) {
+  struct ble_br_gap_event event = {.type = BLE_BR_GAP_EVENT_PAIRING_COMPLETE};
+
+  event.pairing_complete.status = status;
+  memcpy(event.pairing_complete.addr, s_phone, sizeof(s_phone));
+  s_br_gap_fn(&event, nullptr);
+}
+
+PBL_TEST(bt_handsfree, pairing_the_bonded_phone) {
+  static const uint8_t other[6] = {9, 9, 9, 9, 9, 9};
+
+  prv_init(true);
+  pbl_test_assert_eq(bt_handsfree_pair(), 0);
+  pbl_test_assert_eq(s_link_keys_deleted, 1);
+  pbl_test_assert_eq(s_link_connects, 1);
+  pbl_test_assert_eq(bt_handsfree_get_last_error(), -EINPROGRESS);
+
+  // Another device does not get in meanwhile.
+  prv_pair_confirm_event(other);
+  pbl_test_assert_eq(s_confirm_count, 1);
+  pbl_test_assert(!s_confirm_accept);
+  pbl_test_assert_eq(s_pair_requests, 0);
+
+  // The user is asked, and nothing answered for them.
+  prv_pair_confirm_event(s_phone);
+  pbl_test_assert_eq(s_pair_requests, 1);
+  pbl_test_assert_str_eq(s_pair_token, "001234");
+  pbl_test_assert_eq(s_confirm_count, 1);
+
+  prv_pair_complete_event(0);
+  pbl_test_assert_eq(s_pair_completions, 1);
+  pbl_test_assert(s_pair_success);
+  pbl_test_assert(!s_pairable);
+  pbl_test_assert_eq(bt_handsfree_get_last_error(), 0);
+
+  // Once: the phone is refused as any other from then on.
+  prv_pair_confirm_event(s_phone);
+  pbl_test_assert_eq(s_confirm_count, 2);
+  pbl_test_assert_eq(s_pair_requests, 1);
+}
+
+PBL_TEST(bt_handsfree, pairing_that_fails) {
+  struct ble_br_gap_event event = {};
+
+  prv_init(true);
+
+  // Refused on either device.
+  pbl_test_assert_eq(bt_handsfree_pair(), 0);
+  prv_pair_confirm_event(s_phone);
+  prv_pair_complete_event(BLE_HS_EAUTHEN);
+  pbl_test_assert_eq(s_pair_completions, 1);
+  pbl_test_assert(!s_pair_success);
+  pbl_test_assert(!s_pairable);
+  pbl_test_assert_eq(bt_handsfree_get_last_error(), BLE_HS_EAUTHEN);
+
+  // The phone does not answer: nothing was shown.
+  pbl_test_assert_eq(bt_handsfree_pair(), 0);
+  event.type = BLE_BR_GAP_EVENT_CONNECT;
+  event.connect.status = BLE_HS_ETIMEOUT;
+  memcpy(event.connect.addr, s_phone, sizeof(s_phone));
+  s_br_gap_fn(&event, nullptr);
+  pbl_test_assert_eq(s_pair_completions, 1);
+  pbl_test_assert(!s_pairable);
+  pbl_test_assert_eq(bt_handsfree_get_last_error(), BLE_HS_ETIMEOUT);
+
+  // The link goes while the user is asked.
+  pbl_test_assert_eq(bt_handsfree_pair(), 0);
+  prv_pair_confirm_event(s_phone);
+  event = (struct ble_br_gap_event){.type = BLE_BR_GAP_EVENT_DISCONNECT};
+  event.disconnect.reason = BLE_HS_ENOTCONN;
+  memcpy(event.disconnect.addr, s_phone, sizeof(s_phone));
+  s_br_gap_fn(&event, nullptr);
+  pbl_test_assert_eq(s_pair_completions, 2);
+  pbl_test_assert(!s_pairable);
+
+  // Nor can it be started.
+  s_link_connect_ret = -EIO;
+  pbl_test_assert_eq(bt_handsfree_pair(), -EIO);
+  pbl_test_assert(!s_pairable);
+}
+
+PBL_TEST(bt_handsfree, pairing_with_nothing_to_pair) {
+  prv_init(false);
+  pbl_test_assert_eq(bt_handsfree_pair(), -EAGAIN);
+
+  prv_init(true);
+  s_bonded = false;
+  pbl_test_assert_eq(bt_handsfree_pair(), -ENOENT);
+  pbl_test_assert_eq(bt_handsfree_get_last_error(), -ENOENT);
+
+  // An address of Low Energy only.
+  s_bonded = true;
+  s_bond.type = BLE_ADDR_RANDOM;
+  pbl_test_assert_eq(bt_handsfree_pair(), -ENOENT);
+
+  prv_simple(PBL_BT_HANDSFREE_EVENT_SERVICE_CONNECTED);
+  pbl_test_assert_eq(bt_handsfree_pair(), -EALREADY);
+  pbl_test_assert_eq(s_link_connects, 0);
+  pbl_test_assert(!s_pairable);
 }
