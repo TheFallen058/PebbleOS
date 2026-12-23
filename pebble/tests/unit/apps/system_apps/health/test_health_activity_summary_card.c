@@ -7,14 +7,14 @@
 #include <pbl/kernel/time.h>
 #include <pbl/util/units.h>
 
-#include <apps/system/health/activity_detail_card.h>
-#include <apps/system/health/activity_summary_card.h>
-#include <apps/system/health/data.h>
-#include <apps/system/health/detail_card.h>
-#include <apps/system/health/weight_detail_card.h>
-#include <apps/system/health/weight_entry_ui.h>
-#include <apps/system/health/weight_entry_window.h>
-#include <apps/system/health/weight_summary_card.h>
+#include <apps/normal/system/health/activity_detail_card.h>
+#include <apps/normal/system/health/activity_summary_card.h>
+#include <apps/normal/system/health/data.h>
+#include <apps/normal/system/health/detail_card.h>
+#include <apps/normal/system/health/weight_detail_card.h>
+#include <apps/normal/system/health/weight_entry_ui.h>
+#include <apps/normal/system/health/weight_entry_window.h>
+#include <apps/normal/system/health/weight_summary_card.h>
 #include <pebble/applib/graphics/context.h>
 #include <pebble/applib/graphics/fonts.h>
 #include <pebble/applib/graphics/framebuffer.h>

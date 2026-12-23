@@ -59,8 +59,9 @@ PBL_LOG_MODULE_DEFINE(driver_imu_bmi160, CONFIG_DRIVER_SENSOR_IMU_LOG_LEVEL);
 #define BMI160_CMD_FIFO_FLUSH 0xB0U
 #define BMI160_CMD_SOFTRESET  0xB6U
 
-#define BMI160_PMU_SUSPEND 0U
-#define BMI160_PMU_NORMAL  1U
+#define BMI160_PMU_SUSPEND   0U
+#define BMI160_PMU_NORMAL    1U
+#define BMI160_PMU_LOW_POWER 2U
 
 #define BMI160_PMU_STATUS_ACC_MASK PBL_GENMASK(5, 4)
 #define BMI160_PMU_STATUS_GYR_MASK PBL_GENMASK(3, 2)
@@ -86,6 +87,9 @@ PBL_LOG_MODULE_DEFINE(driver_imu_bmi160, CONFIG_DRIVER_SENSOR_IMU_LOG_LEVEL);
 #define BMI160_ACC_CONF_BWP_NORMAL PBL_FIELD_PREP(PBL_GENMASK(6, 4), 2U)
 #define BMI160_GYR_CONF_BWP_NORMAL PBL_FIELD_PREP(PBL_GENMASK(5, 4), 2U)
 #define BMI160_CONF_ODR_MASK       PBL_GENMASK(3, 0)
+
+// Undersampling, without averaging, for the low-power mode
+#define BMI160_ACC_CONF_US PBL_BIT(7)
 
 #define BMI160_INT_EN0_ANYM_XYZ PBL_GENMASK(2, 0)
 #define BMI160_INT_EN1_FWM      PBL_BIT(6)
@@ -127,6 +131,8 @@ static const int32_t s_freqs_mhz[] = {12500,  25000,  50000,   100000, 200000,
 
 // Accelerometer rate kept for shake detection alone, 25 Hz
 #define BMI160_SHAKE_RATE 2U
+// Fastest accelerometer rate run in low-power mode, 100 Hz
+#define BMI160_ACC_LP_RATE_MAX 4U
 
 // Counts to um/s2 at a range in mg, 1 mg being 9806.65 um/s2 = 196133 / 20
 #define BMI160_UMS2_NUM(mg) (((mg) / 10) * 196133)
@@ -279,7 +285,7 @@ static int prv_set_pmu(bool gyro, uint8_t mode) {
     return ret;
   }
 
-  if (mode == BMI160_PMU_NORMAL) {
+  if (mode != BMI160_PMU_SUSPEND) {
     pbl_sleep_ms(gyro ? BMI160_GYR_STARTUP_MS : BMI160_ACC_STARTUP_MS);
   }
 
@@ -304,8 +310,36 @@ static uint32_t prv_rate_us(uint8_t rate) {
   return (rate == 0U) ? 0U : pbl_sensor_mhz_to_us(s_freqs_mhz[rate - 1U]);
 }
 
+//! Bring the accelerometer from low-power to normal mode, as the FIFO is only consumed and the
+//! interrupt status only updated in normal mode
+static int prv_wake(uint8_t *prev) {
+  *prev = s_dev->state->acc_pmu;
+  if (*prev != BMI160_PMU_LOW_POWER) {
+    return 0;
+  }
+
+  return prv_set_pmu(false, BMI160_PMU_NORMAL);
+}
+
+//! Return the accelerometer to the mode it was in before prv_wake()
+static int prv_unwake(uint8_t prev) {
+  if (prev != BMI160_PMU_LOW_POWER) {
+    return 0;
+  }
+
+  return prv_set_pmu(false, BMI160_PMU_LOW_POWER);
+}
+
 static uint8_t prv_fifo_frame_size(void) {
-  return ((s_dev->state->accel_req != 0U) ? 6U : 0U) + ((s_dev->state->gyro_req != 0U) ? 6U : 0U);
+  return ((s_dev->state->accel_req != 0U) ? BMI160_SENSOR_FRAME_SIZE : 0U) +
+         ((s_dev->state->gyro_req != 0U) ? BMI160_SENSOR_FRAME_SIZE : 0U);
+}
+
+//! Most frames a batch buffer holds
+static uint16_t prv_batch_max(void) {
+  const uint8_t frame_size = prv_fifo_frame_size();
+
+  return BMI160_BUF_SIZE / ((frame_size != 0U) ? frame_size : BMI160_SENSOR_FRAME_SIZE);
 }
 
 static bool prv_has_irq(void) {
@@ -327,8 +361,8 @@ static void prv_batch_chans(const struct pbl_sensor_chan **chans, uint8_t *num) 
   }
 }
 
-//! Report what the FIFO holds
-static int prv_drain(void) {
+//! Report what the FIFO holds, read in normal mode
+static int prv_drain_fifo(void) {
   struct pbl_bmi160_state *state = s_dev->state;
   const uint8_t frame_size = prv_fifo_frame_size();
   uint16_t len;
@@ -382,6 +416,27 @@ static int prv_drain(void) {
   return 0;
 }
 
+//! Report what the FIFO holds
+static int prv_drain(void) {
+  uint8_t prev;
+  int ret;
+
+  if (s_dev->state->fifo_frames == 0U) {
+    return 0;
+  }
+
+  ret = prv_wake(&prev);
+  if (ret != 0) {
+    return ret;
+  }
+
+  ret = prv_drain_fifo();
+
+  const int err = prv_unwake(prev);
+
+  return (ret != 0) ? ret : err;
+}
+
 static bool prv_has_irq2(void) {
   return pbl_irq_spec_is_connected(&s_dev->irq2);
 }
@@ -391,11 +446,25 @@ static const struct pbl_irq_spec *prv_pin_irq(uint8_t pin) {
   return (pin == s_dev->int_pin) ? &s_dev->irq : &s_dev->irq2;
 }
 
-// Output control of @p pin, driven while a source is routed to it
-static uint8_t prv_int_out(uint8_t pin, bool used) {
+// The input reading back the level of @p pin
+static const struct pbl_gpio *prv_pin_in(uint8_t pin) {
+  return (pin == s_dev->int_pin) ? &s_dev->irq_in : &s_dev->irq2_in;
+}
+
+// The pins of the FIFO watermark and of motion
+static uint8_t prv_fwm_pin(void) {
+  return prv_has_irq2() ? BMI160_INT1 : s_dev->int_pin;
+}
+
+static uint8_t prv_anym_pin(void) {
+  return prv_has_irq2() ? BMI160_INT2 : s_dev->int_pin;
+}
+
+// Output control of @p pin: driven whenever wired, so that the line never floats
+static uint8_t prv_int_out(uint8_t pin) {
   uint8_t out;
 
-  if (!used) {
+  if (!pbl_irq_spec_is_connected(prv_pin_irq(pin))) {
     return 0U;
   }
 
@@ -415,8 +484,8 @@ static uint8_t prv_int_out(uint8_t pin, bool used) {
 static int prv_configure_irq(void) {
   const struct pbl_bmi160_state *state = s_dev->state;
   const bool fwm = state->fifo_frames != 0U;
-  const uint8_t fwm_pin = prv_has_irq2() ? BMI160_INT1 : s_dev->int_pin;
-  const uint8_t anym_pin = prv_has_irq2() ? BMI160_INT2 : s_dev->int_pin;
+  const uint8_t fwm_pin = prv_fwm_pin();
+  const uint8_t anym_pin = prv_anym_pin();
   int ret;
 
   ret = prv_update(BMI160_REG_INT_EN1, BMI160_INT_EN1_FWM, fwm ? BMI160_INT_EN1_FWM : 0U);
@@ -449,11 +518,7 @@ static int prv_configure_irq(void) {
     return ret;
   }
 
-  return prv_write(BMI160_REG_INT_OUT_CTRL,
-                   prv_int_out(BMI160_INT1, (fwm && fwm_pin == BMI160_INT1) ||
-                                                (state->shake && anym_pin == BMI160_INT1)) |
-                       prv_int_out(BMI160_INT2, (fwm && fwm_pin == BMI160_INT2) ||
-                                                    (state->shake && anym_pin == BMI160_INT2)));
+  return prv_write(BMI160_REG_INT_OUT_CTRL, prv_int_out(BMI160_INT1) | prv_int_out(BMI160_INT2));
 }
 
 //! Apply the requested rates, FIFO and interrupt sources
@@ -461,6 +526,7 @@ static int prv_apply(void) {
   struct pbl_bmi160_state *state = s_dev->state;
   uint8_t accel = state->accel_req;
   uint8_t gyro = state->gyro_req;
+  uint8_t acc_pmu = BMI160_PMU_SUSPEND;
   uint8_t frame_size;
   uint8_t fifo = 0U;
   int ret;
@@ -475,10 +541,23 @@ static int prv_apply(void) {
     accel = BMI160_SHAKE_RATE;
   }
 
+  // Low-power mode, undersampled, while the gyroscope is off
   if (accel != 0U) {
-    ret = prv_write(BMI160_REG_ACC_CONF,
-                    BMI160_ACC_CONF_BWP_NORMAL |
-                        PBL_FIELD_PREP(BMI160_CONF_ODR_MASK, BMI160_ODR_CODE_MIN + accel - 1U));
+    acc_pmu =
+        (gyro == 0U && accel <= BMI160_ACC_LP_RATE_MAX) ? BMI160_PMU_LOW_POWER : BMI160_PMU_NORMAL;
+
+    // Change modes through suspend, configured for the new one
+    if (state->acc_pmu != BMI160_PMU_SUSPEND && state->acc_pmu != acc_pmu) {
+      ret = prv_set_pmu(false, BMI160_PMU_SUSPEND);
+      if (ret != 0) {
+        return ret;
+      }
+    }
+
+    ret = prv_write(
+        BMI160_REG_ACC_CONF,
+        ((acc_pmu == BMI160_PMU_LOW_POWER) ? BMI160_ACC_CONF_US : BMI160_ACC_CONF_BWP_NORMAL) |
+            PBL_FIELD_PREP(BMI160_CONF_ODR_MASK, BMI160_ODR_CODE_MIN + accel - 1U));
     if (ret != 0) {
       return ret;
     }
@@ -493,7 +572,7 @@ static int prv_apply(void) {
     }
   }
 
-  ret = prv_set_pmu(false, (accel != 0U) ? BMI160_PMU_NORMAL : BMI160_PMU_SUSPEND);
+  ret = prv_set_pmu(false, acc_pmu);
   if (ret != 0) {
     return ret;
   }
@@ -511,7 +590,7 @@ static int prv_apply(void) {
   if (prv_has_irq() && frame_size != 0U) {
     state->fifo_frames = pbl_sensor_latency_to_frames(
         state->latency_us, prv_rate_us(PBL_MAX(state->accel_rate, state->gyro_rate)),
-        BMI160_BATCH_FRAMES);
+        prv_batch_max());
   }
 
   if (state->fifo_frames != 0U) {
@@ -586,19 +665,25 @@ static void prv_check_motion(void) {
 static void prv_service(void) {
   struct pbl_bmi160_state *state = s_dev->state;
 
+  uint8_t prev;
+
   pbl_sensor_lock(&s_dev->sensor);
 
-  if (state->fifo_frames != 0U) {
-    (void)prv_drain();
-  }
+  if ((state->fifo_frames != 0U || state->shake) && prv_wake(&prev) == 0) {
+    if (state->fifo_frames != 0U) {
+      (void)prv_drain();
+    }
 
-  if (state->shake) {
-    prv_check_motion();
+    if (state->shake) {
+      prv_check_motion();
+    }
+
+    (void)prv_unwake(prev);
   }
 
   // Sources are level: no edge comes while one stays asserted
-  if ((state->fifo_frames != 0U || state->shake) &&
-      (pbl_gpio_get(&s_dev->irq_in) > 0 || (prv_has_irq2() && pbl_gpio_get(&s_dev->irq2_in) > 0))) {
+  if ((state->fifo_frames != 0U && pbl_gpio_get(prv_pin_in(prv_fwm_pin())) > 0) ||
+      (state->shake && pbl_gpio_get(prv_pin_in(prv_anym_pin())) > 0)) {
     const uint8_t rate = PBL_MAX(PBL_MAX(state->accel_rate, state->gyro_rate),
                                  state->shake ? BMI160_SHAKE_RATE : 0U);
 
@@ -906,7 +991,7 @@ static int prv_attr_get(const struct pbl_sensor *sensor, struct pbl_sensor_chan_
       *val = prv_latency_applied();
       return 0;
     case PBL_SENSOR_ATTR_BATCH_MAX:
-      *val = (int32_t)BMI160_BATCH_FRAMES;
+      *val = (int32_t)prv_batch_max();
       return 0;
     case PBL_SENSOR_ATTR_RANGE:
       if (spec.type != PBL_SENSOR_ACCEL) {
@@ -1031,10 +1116,12 @@ static void prv_buf_ready(const struct pbl_sensor *sensor) {
   prv_service();
 }
 
-//! Read the data registers of a sensor, powering it up for the measurement if not sampling
-static int prv_read_type(bool gyro, uint8_t reg, uint8_t *data, uint32_t len) {
+//! Read the data registers of a sensor, powering it up for the measurement if not sampling, or
+//! up to normal mode if @p normal
+static int prv_read_type(bool gyro, uint8_t reg, uint8_t *data, uint32_t len, bool normal) {
   const uint8_t drdy = gyro ? BMI160_STATUS_DRDY_GYR : BMI160_STATUS_DRDY_ACC;
-  const bool running = (gyro ? s_dev->state->gyr_pmu : s_dev->state->acc_pmu) == BMI160_PMU_NORMAL;
+  const uint8_t prev = gyro ? s_dev->state->gyr_pmu : s_dev->state->acc_pmu;
+  const bool running = normal ? (prev == BMI160_PMU_NORMAL) : (prev != BMI160_PMU_SUSPEND);
   uint8_t status = 0U;
   int err = 0;
   int ret;
@@ -1060,7 +1147,7 @@ static int prv_read_type(bool gyro, uint8_t reg, uint8_t *data, uint32_t len) {
   }
 
   if (!running) {
-    err = prv_set_pmu(gyro, BMI160_PMU_SUSPEND);
+    err = prv_set_pmu(gyro, prev);
     if (ret == 0) {
       ret = err;
     }
@@ -1075,12 +1162,12 @@ static int prv_sensor_read(const struct pbl_sensor *sensor, enum pbl_sensor_type
 
   switch (type) {
     case PBL_SENSOR_ACCEL:
-      ret = prv_read_type(false, BMI160_REG_DATA_GYR + 6U, &frame->data[6], 6U);
+      ret = prv_read_type(false, BMI160_REG_DATA_GYR + 6U, &frame->data[6], 6U, false);
       frame->chans = &s_imu_chans[s_dev->state->range][3];
       frame->num_chans = 3U;
       break;
     case PBL_SENSOR_ANGL_VEL:
-      ret = prv_read_type(true, BMI160_REG_DATA_GYR, &frame->data[0], 6U);
+      ret = prv_read_type(true, BMI160_REG_DATA_GYR, &frame->data[0], 6U, false);
       frame->chans = s_imu_chans[0];
       frame->num_chans = 3U;
       break;
@@ -1088,7 +1175,7 @@ static int prv_sensor_read(const struct pbl_sensor *sensor, enum pbl_sensor_type
       // Only valid with a sensor powered up
       ret = (s_dev->state->gyr_pmu == BMI160_PMU_NORMAL)
                 ? prv_read(BMI160_REG_TEMPERATURE, &frame->data[12], 2U)
-                : prv_read_type(false, BMI160_REG_TEMPERATURE, &frame->data[12], 2U);
+                : prv_read_type(false, BMI160_REG_TEMPERATURE, &frame->data[12], 2U, true);
       frame->chans = s_temp_chans;
       frame->num_chans = PBL_ARRAY_SIZE(s_temp_chans);
       break;

@@ -43,7 +43,7 @@
 	vdd_6v6: regulator-6v6 {
 		compatible = "regulator-fixed";
 		regulator-name = "vdd-6v6";
-		gpio = <&gpiof 3 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		gpios = <&gpiof 3 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
 		enable-active-high;
 	};
 
@@ -51,7 +51,7 @@
 	vdd_4v5: regulator-4v5 {
 		compatible = "regulator-fixed";
 		regulator-name = "vdd-4v5";
-		gpio = <&gpiof 2 GPIO_ACTIVE_HIGH>;
+		gpios = <&gpiof 2 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 	};
 
@@ -139,8 +139,8 @@
 	interrupts-extended = <&nvic 37>, <&gpioa 11 IRQ_TYPE_EDGE_BOTH>;
 	interrupt-names = "event", "wakeup";
 	pinctrl-0 = <&usart1_default>;
-	pinctrl-1 = <&usart1_sleep>;
-	pinctrl-names = "default", "sleep";
+	pinctrl-1 = <&usart1_idle>;
+	pinctrl-names = "default", "idle";
 	uart-has-rtscts;
 	status = "okay";
 
@@ -186,6 +186,18 @@
 		st,fmc2-ebi-cs-clk-period-ns = <20>;
 		st,fmc2-ebi-cs-data-latency-ns = <145>;
 		st,fmc2-ebi-cs-wait-enable;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/* Factory data */
+			partition@e0000 {
+				label = "mfg-info";
+				reg = <0xe0000 0x20000>;
+			};
+		};
 	};
 };
 
@@ -348,5 +360,25 @@
 			label = "code";
 			reg = <0x0 0x100000>;
 		};
+	};
+};
+
+&gpioa {
+	// The ambient light sensor, which nothing drives yet, off
+	als-enable-hog {
+		gpio-hog;
+		gpios = <3 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "als-enable";
+	};
+};
+
+&gpiof {
+	// The accessory connector, unpowered
+	accessory-power-hog {
+		gpio-hog;
+		gpios = <13 GPIO_ACTIVE_HIGH>;
+		output-low;
+		line-name = "accessory-power";
 	};
 };

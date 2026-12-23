@@ -36,7 +36,6 @@ static struct pbl_pp_session *s_session_head;
 
 static int s_session_close_call_count;
 static int s_session_open_call_count;
-static uint32_t s_capability_flags = ~0;
 
 static bool prv_is_open(const struct pbl_pp_session *session) {
   return (session != nullptr) && list_contains((ListNode *)s_session_head, &session->node);
@@ -51,13 +50,15 @@ static struct pbl_pp_session *prv_get_hybrid(void) {
                                             nullptr);
 }
 
-bool pbl_pp_session_has_capability(const struct pbl_pp_session *session,
-                                   enum pbl_pp_capability capability) {
-  return (s_capability_flags & capability) == capability;
+static uint32_t s_capabilities = UINT32_MAX;
+
+void fake_comm_session_set_capabilities(uint32_t capabilities) {
+  s_capabilities = capabilities;
 }
 
-void fake_comm_session_set_capabilities(uint32_t capability_flags) {
-  s_capability_flags = capability_flags;
+bool pbl_pp_session_has_capability(const struct pbl_pp_session *session,
+                                   enum pbl_pp_capability capability) {
+  return (s_capabilities & capability) != 0;
 }
 
 uint32_t pbl_pp_session_get_capabilities(const struct pbl_pp_session *session) {
@@ -420,7 +421,7 @@ void fake_comm_session_init(void) {
 
   s_session_close_call_count = 0;
   s_session_open_call_count = 0;
-  s_capability_flags = ~0;
+  s_capabilities = UINT32_MAX;
 }
 
 void fake_comm_session_cleanup(void) {

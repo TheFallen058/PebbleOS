@@ -26,8 +26,8 @@
  * response codes are described in @c docs/reference/blob-db.md.
  *
  * Each database implements the @c BlobDB*Impl callbacks and is registered with its id in
- * the @c s_blob_dbs table of @c pebble/src/services/blob_db/api.c. Callbacks are blocking and
- * return once the command has been executed; a database is not guaranteed to persist across
+ * the @c s_blob_dbs table of @c pebble/apps/common/services/blob_db/api.c. Callbacks are blocking
+ * and return once the command has been executed; a database is not guaranteed to persist across
  * reboots. Unimplemented operations return @c -ENOTSUP.
  *
  * Databases that track dirty records (records written on the watch and not yet acknowledged
@@ -167,6 +167,36 @@ typedef void (*BlobDBInitImpl)(void);
 typedef int (*BlobDBInsertImpl)(const uint8_t *key, int key_len, const uint8_t *val, int val_len);
 
 /**
+ * @brief Insert a record from a peer without 64-bit times.
+ *
+ * As blob_db_insert(), for a value in the layout of such peers: timeline items (Pins, Reminders,
+ * Notifs) have a 32-bit timestamp in their header, and are widened to the current layout.
+ *
+ * @param db_id Database.
+ * @param key Key data.
+ * @param key_len Length of @p key in bytes.
+ * @param val Value data.
+ * @param val_len Length of @p val in bytes.
+ * @retval -EINVAL A timeline item shorter than its header.
+ * @retval -ENOMEM Not enough memory to widen it.
+ * @return Same as blob_db_insert() otherwise.
+ */
+int blob_db_insert_time32(BlobDBId db_id, const uint8_t *key, int key_len, const uint8_t *val,
+                          int val_len);
+
+/**
+ * @brief Rewrite a value read with blob_db_read() in place for a peer without 64-bit times.
+ *
+ * The inverse of blob_db_insert_time32(); times that do not fit in 32 unsigned bits are clamped.
+ *
+ * @param db_id Database.
+ * @param[in,out] val Value.
+ * @param val_len Length of @p val in bytes.
+ * @return The new length.
+ */
+int blob_db_narrow_time32(BlobDBId db_id, uint8_t *val, int val_len);
+
+/**
  * @brief Get the length of a record's value.
  *
  * @param key Key data.
@@ -245,6 +275,15 @@ typedef int (*BlobDBMarkSyncedImpl)(const uint8_t *key, int key_len);
 typedef int (*BlobDBCompactImpl)(void);
 
 /**
+ * @brief Rewrite a value read from the database in place for phones without 64-bit times.
+ *
+ * @param[in,out] val Value.
+ * @param val_len Length of @p val in bytes.
+ * @return The new length.
+ */
+typedef int (*BlobDBNarrowTime32Impl)(uint8_t *val, int val_len);
+
+/**
  * @brief Notify @ref blob_db_chan of a change.
  *
  * The change is kept, with its key truncated to @ref BLOB_DB_CHANGE_KEY_MAX bytes, until newer
@@ -289,6 +328,8 @@ void blob_db_get_dirty_dbs(uint8_t *ids, uint8_t *num_ids);
  * @retval 0 Inserted.
  * @retval -ENODEV Invalid or disabled database.
  * @retval -ENOTSUP Operation not supported by the database.
+ * @retval -EINVAL A timeline item whose time is out of the range of protocol times, see
+ * @ref PBL_PP_TIME64_VALID.
  * @return Other negative errno values from ::BlobDBInsertImpl.
  */
 int blob_db_insert(BlobDBId db_id, const uint8_t *key, int key_len, const uint8_t *val,

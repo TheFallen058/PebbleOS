@@ -1,11 +1,11 @@
 /* SPDX-FileCopyrightText: 2026 Aliaksandr Karnilovich */
 /* SPDX-License-Identifier: Apache-2.0 */
 
-#include "apps/system/health/data.h"
-#include "apps/system/health/weight_detail_card.h"
-#include "apps/system/health/weight_entry_ui.h"
-#include "apps/system/health/weight_entry_window.h"
-#include "apps/system/health/weight_summary_card.h"
+#include "apps/normal/system/health/data.h"
+#include "apps/normal/system/health/weight_detail_card.h"
+#include "apps/normal/system/health/weight_entry_ui.h"
+#include "apps/normal/system/health/weight_entry_window.h"
+#include "apps/normal/system/health/weight_summary_card.h"
 #include "test_health_app_includes.h"
 
 #include <pbl/kernel/time.h>

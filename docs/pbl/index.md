@@ -15,7 +15,7 @@ After that `pbl` is on the `PATH` whenever the virtual environment is
 active. Run it from anywhere inside the checkout:
 
 ```shell
-pbl configure --board asterix
+pbl configure --board asterix pebble/apps/normal
 pbl build
 pbl run
 ```
@@ -56,8 +56,8 @@ name:
 Separate build directories let several boards be built side by side:
 
 ```shell
-pbl -b build-qemu configure --board qemu_pebble/m33
-pbl -b build-asterix configure --board asterix
+pbl -b build-qemu configure --board qemu_pebble/m33 pebble/apps/normal
+pbl -b build-asterix configure --board asterix pebble/apps/normal
 pbl -b build-asterix run
 ```
 
@@ -68,7 +68,7 @@ pbl -b build-asterix run
 - The **workspace** is wherever `pbl.yml` is, found by walking up from the
   current directory. That file also names the build and test directories.
 - The **build** is read back from its own byproducts: `.config` for every
-  `CONFIG_` symbol, `CMakeCache.txt` for the board, the variant and the
+  `CONFIG_` symbol, `CMakeCache.txt` for the board, the application and the
   project name the artifacts are named after. Configuring is therefore the
   only way to tell `pbl` about a build, and reconfiguring is enough to
   change its mind.
@@ -88,11 +88,11 @@ board can be flashed with one runner and debugged with another;
 
 | Runner | Boards | Operations |
 | --- | --- | --- |
-| `openocd` | asterix, stm32h747i_disco, nucleo_g431rb, rpi_pico2_w | flash (with resources), erase, debug, debugserver |
+| `openocd` | asterix, stm32h747i_disco, nucleo_g431rb, nucleo_h723zg, nucleo_h743zi, stm32l562e_dk, rpi_pico2_w | flash (with resources), erase, debug, debugserver |
 | `nrfutil` | asterix, nrf52840dk, nrf52dk, nrf54l15dk, nrf54lm20dk | flash (with resources), erase |
 | `sftool` | obelix, getafix, sf32lb57_dpi_hdk | flash (with resources), erase |
 | `jlink` | pac55723evk1 | flash, debug, debugserver |
-| `probe-rs` | asterix, obelix, getafix, stm32h747i_disco, nucleo_g431rb, nrf52840dk, nrf52dk, nrf54l15dk, nrf54lm20dk, rpi_pico2_w | debug, debugserver |
+| `probe-rs` | asterix, obelix, getafix, stm32h747i_disco, nucleo_g431rb, nucleo_h723zg, nucleo_h743zi, stm32l562e_dk, nrf52840dk, nrf52dk, nrf54l15dk, nrf54lm20dk, rpi_pico2_w, gd32e507z_eval | flash, debug, debugserver |
 | `phone` | asterix, obelix, getafix | flash (always with resources) |
 | `qemu` | qemu_* | run, debug, debugserver |
 | `native` | native_* | run, debug |

@@ -5,6 +5,7 @@ menu "Third-party"
 
 rsource "cmsis_core/Kconfig"
 rsource "hal_nordic/Kconfig"
+rsource "hostap/Kconfig"
 rsource "nimble/Kconfig"
 rsource "nonfree/Kconfig"
 
@@ -35,6 +36,11 @@ config SPEEX
     bool "Speex"
     help
       Build the Speex audio codec.
+
+config LIBFVAD
+    bool "libfvad"
+    help
+      Build libfvad, the voice activity detector of WebRTC.
 
 config SBC
     bool "SBC"

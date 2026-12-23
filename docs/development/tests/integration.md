@@ -17,7 +17,7 @@ board it builds the flash images, boots QEMU headless on a private copy of
 them, and shuts it down when the tests are done:
 
 ```shell
-pbl configure --board qemu_pebble/m33
+pbl configure --board qemu_pebble/m33 pebble/apps/normal
 pbl build
 pbl itest
 ```
@@ -27,7 +27,7 @@ fresh flash file, serving its console and the QEMU serial protocol on TCP
 ports. Built with sanitizers, it runs the suite under them:
 
 ```shell
-pbl configure --board native -DCONFIG_ASAN=y -DCONFIG_UBSAN=y
+pbl configure --board native -DCONFIG_ASAN=y -DCONFIG_UBSAN=y pebble/apps/normal
 pbl itest
 ```
 
@@ -186,7 +186,7 @@ With real ones it takes two dongles, one for the watch and one for the
 harness: the lab's (`--bt-hci lab`), or given on the command line:
 
 ```shell
-pbl configure --board qemu_pebble/m33 -DCONFIG_NIMBLE_HCI_DRIVER=y
+pbl configure --board qemu_pebble/m33 -DCONFIG_NIMBLE_HCI_DRIVER=y pebble/apps/normal
 pbl itest --bt-hci /dev/cu.usbmodem1101 --ble-controller /dev/cu.usbmodem1201
 ```
 
@@ -247,12 +247,14 @@ The `iphone` fixture of `bluetooth/` is an iPhone the watch subscribed to;
 
 ### Other applications
 
-The tests are for the firmware unless they say otherwise: one for another
-application, such as a sample, names it with the `application` marker, as
-its directory in the tree, and only runs on a build of it:
+The tests are for the firmware, `pebble/apps/normal`, unless they say
+otherwise: one for other applications, such as the recovery firmware or a
+sample, names them with the `application` marker, as their directories in
+the tree, and only runs on a build of one of them:
 
 ```python
 pytestmark = pytest.mark.application("samples/third_party/nimble/hfp_hf")
+pytestmark = pytest.mark.application("pebble/apps/normal", "pebble/apps/prf")
 ```
 
 ```shell
@@ -312,8 +314,6 @@ the build under test are deselected:
 - `platforms("emery")`: the platform, covering its emulated board too
 - `device_types("hardware")`: `qemu` or `hardware`
 - `requires_config("CONFIG_TOUCH")`: Kconfig symbols that must be set
-- `variants("prf")`: the firmware variant, `normal` or `prf`; unmarked
-  tests are for `normal`
 
 The names are also keywords, so `-k obelix` selects tests declared for
 obelix. `--board` selects for another board than the build's, e.g. to see
@@ -330,7 +330,10 @@ the lab's getafix@dvt2 (a board, or a board at a revision); `integration_boards(
 for tests that do not depend on the board, or that take too long for every
 pull request.
 
-The lab's watches run the suite nightly, normal and recovery firmware. A
+The lab's watches run the suite on each nightly, normal and recovery
+firmware, before it is published: a nightly that fails it is not published. A run is
+cancelled when a watch takes none of its tests within an hour, as when its
+lab runner is down. A
 maintainer can also run it on a branch, tag or commit of the repository with
 `gh workflow run hw-itest.yml -f ref=<ref>`, or on a pull request by adding
 the `ci:hw-itest` label. Always dispatch from `main` (the default): the lab
@@ -499,9 +502,9 @@ timed on it, and the low battery screen shown by powering it at 3.5 V.
 Installing the firmware takes a normal build of the same board, bundled:
 
 ```shell
-pbl -b build-main configure --board qemu_pebble/m33
+pbl -b build-main configure --board qemu_pebble/m33 pebble/apps/normal
 pbl -b build-main build bundle
-pbl -b build-prf configure --board qemu_pebble/m33 --variant prf -DCONFIG_NIMBLE_HCI_DRIVER=y
+pbl -b build-prf configure --board qemu_pebble/m33 -DCONFIG_NIMBLE_HCI_DRIVER=y pebble/apps/prf
 pbl -b build-prf build qemu_image_micro qemu_image_spi
 pbl -b build-prf itest --no-build --bt-hci virtual --main-build "$PWD/build-main"
 ```
@@ -518,6 +521,25 @@ tests take about 12 minutes each, so CI does not run them.
 Left for a person: the Back+Up+Select hold that reboots into PRF,
 charging a watch, the MFG menu's tests (checked in the factory), and the
 phone apps themselves.
+
+## Apps
+
+`bluetooth/test_app_install.py` has the phone send the watch an app built
+with the app SDK, and expects it to run: the app is the fixture
+`pebble/tests/sdk/fixtures/app`, whose log line the test waits for. It
+takes the app's bundle
+({doc}`../../sdk/flexible_apps`), out of which it makes the pbw for the
+watch as the app store does: with the binary of the firmware's ABI
+(`CONFIG_PLATFORM_ABI`), and then with one of another ABI, which the watch
+has to refuse.
+
+```shell
+pbl itest --no-build --bt-hci virtual --app-bundle "$PWD/build-app/app.pbb" \
+    pebble/tests/integration/bluetooth/test_app_install.py
+```
+
+Without `--app-bundle` the tests are skipped. {doc}`../../sdk/platforms`
+has how to build the SDK and the app.
 
 ## USB
 
