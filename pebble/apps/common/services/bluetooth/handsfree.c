@@ -1,10 +1,16 @@
 /* SPDX-FileCopyrightText: 2026 Core Devices LLC */
 /* SPDX-License-Identifier: Apache-2.0 */
 
+#include <errno.h>
+#include <inttypes.h>
 #include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
 
+#include <pbl/bluetooth/bond.h>
 #include <pbl/bluetooth/handsfree.h>
 #include <pbl/bluetooth/link.h>
+#include <pbl/bluetooth/pairing_confirm.h>
 #include <pbl/bluetooth/phonebook.h>
 #include <pbl/drivers/audio.h>
 #include <pbl/drivers/power/charger.h>
@@ -14,6 +20,7 @@
 #include <pbl/logging/logging.h>
 
 #include <host/ble_br_gap.h>
+#include <host/ble_hs.h>
 #include <pebble/services/bluetooth/bt_settings.h>
 #include <pebble/services/bluetooth/handsfree.h>
 #include <pebble/services/phone_call.h>
@@ -26,6 +33,9 @@ PBL_LOG_MODULE_DECLARE(service_bluetooth, CONFIG_SERVICE_BLUETOOTH_LOG_LEVEL);
 
 /* A phone brings the audio of a call by itself well within this of the call changing. */
 #define PHONE_AUDIO_MS 1500
+
+/* How long the phone has to bring the audio of its assistant. */
+#define ASSISTANT_AUDIO_MS 10000
 
 /* What the audio path asks for: the speaker is right next to the microphone. */
 static struct pbl_bt_handsfree_config s_config = {
@@ -44,17 +54,25 @@ static PBL_MUTEX_DEFINE(s_lock);
 static bool s_enabled;
 static bool s_running;
 static atomic_bool s_connected;
-/* Set once a call is answered here, until that call ends. */
+/* Set once a call is answered or the assistant started here, until that ends. */
 static atomic_bool s_audio_wanted;
+/* As bt_handsfree_get_last_error() tells it. */
+static atomic_int s_last_error;
 /* Only the host thread touches what follows. */
 static enum pbl_bt_handsfree_call s_call;
 static uint64_t s_call_changed_ms;
+/* The phone the user asked to pair with, and the connection they are asked to confirm. */
+static bool s_pairing;
+static uint8_t s_pair_addr[PBL_BT_LINK_ADDR_LEN];
+static uint16_t s_pair_conn_handle = BLE_HS_CONN_HANDLE_NONE;
 #ifdef CONFIG_CHARGER_HIGH_LOAD
 static bool s_high_load;
 #endif
 
 static void prv_take_audio(struct pbl_work *work);
 static PBL_DELAYED_WORK_DEFINE(s_take_audio_work, prv_take_audio);
+static void prv_assistant_timeout(struct pbl_work *work);
+static PBL_DELAYED_WORK_DEFINE(s_assistant_timeout_work, prv_assistant_timeout);
 
 static void prv_put_phone_event(PhoneEventType type, const char *number, const char *name) {
   PebblePhoneEvent event = {
@@ -97,6 +115,23 @@ static void prv_take_audio(struct pbl_work *work) {
   (void)pbl_bt_handsfree_set_audio(nullptr, true);
 }
 
+/* The phone did not bring the audio of the assistant: what it brings later is something else. */
+static void prv_assistant_timeout(struct pbl_work *work) {
+  struct pbl_bt_handsfree_status status;
+
+  if (pbl_bt_handsfree_get_status(nullptr, &status) == 0 &&
+      status.call == PBL_BT_HANDSFREE_CALL_IDLE && !status.audio) {
+    atomic_store(&s_audio_wanted, false);
+  }
+}
+
+/* Without a call, the audio wanted is that of the assistant. */
+static void prv_assistant_ended(void) {
+  if (s_call == PBL_BT_HANDSFREE_CALL_IDLE) {
+    atomic_store(&s_audio_wanted, false);
+  }
+}
+
 static void prv_handle_call(const struct pbl_bt_handsfree_event *event) {
   const enum pbl_bt_handsfree_call previous = s_call;
 
@@ -106,7 +141,10 @@ static void prv_handle_call(const struct pbl_bt_handsfree_event *event) {
 
   switch (s_call) {
     case PBL_BT_HANDSFREE_CALL_INCOMING:
-      atomic_store(&s_audio_wanted, false);
+      /* The microphone does not stay open from the assistant to a call not answered yet. */
+      if (atomic_exchange(&s_audio_wanted, false) && previous == PBL_BT_HANDSFREE_CALL_IDLE) {
+        (void)pbl_bt_handsfree_set_audio(nullptr, false);
+      }
       /* The call in course ended with another one waiting. */
       if (previous == PBL_BT_HANDSFREE_CALL_ACTIVE) {
         prv_put_phone_event(PhoneEventType_End, nullptr, nullptr);
@@ -163,9 +201,11 @@ static void prv_handsfree_event(const struct pbl_bt_handsfree_event *event, void
     case PBL_BT_HANDSFREE_EVENT_SERVICE_CONNECTED:
       PBL_LOG_INFO("Hands-free connected");
       atomic_store(&s_connected, true);
+      atomic_store(&s_last_error, 0);
       break;
     case PBL_BT_HANDSFREE_EVENT_SERVICE_FAILED:
       PBL_LOG_WRN("Hands-free connection failed (%d)", event->status);
+      atomic_store(&s_last_error, event->status);
       break;
     case PBL_BT_HANDSFREE_EVENT_SERVICE_DISCONNECTED:
       PBL_LOG_INFO("Hands-free disconnected");
@@ -202,10 +242,18 @@ static void prv_handsfree_event(const struct pbl_bt_handsfree_event *event, void
     case PBL_BT_HANDSFREE_EVENT_AUDIO_FAILED:
       PBL_LOG_WRN("Call audio failed (%d), streams %d", event->audio_failed.status,
                   (int)event->audio_failed.streams);
+      prv_assistant_ended();
       break;
     case PBL_BT_HANDSFREE_EVENT_AUDIO_DISCONNECTED:
       PBL_LOG_INFO("Call audio disconnected");
       prv_handle_audio_disconnected();
+      prv_assistant_ended();
+      break;
+    case PBL_BT_HANDSFREE_EVENT_COMMAND:
+      if (event->command.result != PBL_BT_HANDSFREE_RESULT_ACCEPTED) {
+        PBL_LOG_WRN("Command failed (%d)", (int)event->command.result);
+        prv_assistant_ended();
+      }
       break;
     default:
       break;
@@ -231,10 +279,61 @@ static void prv_link_event(const struct pbl_bt_link_event *event, void *arg) {
 
 static struct pbl_bt_link_listener s_link_listener = {.fn = prv_link_event};
 
-/* Runs on the host thread. Phones pair over Low Energy only: the device is never discoverable. */
-static void prv_br_gap_event(const struct ble_br_gap_event *event, void *arg) {
-  if (event->type == BLE_BR_GAP_EVENT_USER_CONFIRM) {
+static bool prv_is_pairing_with(const uint8_t *addr) {
+  return s_pairing && memcmp(s_pair_addr, addr, sizeof(s_pair_addr)) == 0;
+}
+
+static void prv_pair_end(int status) {
+  PBL_LOG_INFO("Classic pairing ended (%d)", status);
+  s_pairing = false;
+  (void)ble_br_gap_set_pairable(false);
+  atomic_store(&s_last_error, status);
+  if (s_pair_conn_handle != BLE_HS_CONN_HANDLE_NONE) {
+    pbl_bt_pairing_notify_completed(s_pair_conn_handle, status == 0);
+    s_pair_conn_handle = BLE_HS_CONN_HANDLE_NONE;
+  }
+}
+
+static void prv_pair_confirm(const struct ble_br_gap_event *event) {
+  struct pbl_bt_link_status status;
+  char token[sizeof("000000")];
+
+  /* Only the phone the user asked for: any other one pairs over Low Energy. */
+  if (!prv_is_pairing_with(event->user_confirm.addr) ||
+      pbl_bt_link_get_status(event->user_confirm.addr, &status) != 0 || !status.up) {
     (void)ble_br_gap_user_confirm(event->user_confirm.addr, false);
+    return;
+  }
+
+  s_pair_conn_handle = status.conn_handle;
+  snprintf(token, sizeof(token), "%06" PRIu32, event->user_confirm.numeric_value % 1000000U);
+  pbl_bt_pairing_notify_request(s_pair_conn_handle, nullptr, token);
+}
+
+/* Runs on the host thread. The device is never discoverable over Classic. */
+static void prv_br_gap_event(const struct ble_br_gap_event *event, void *arg) {
+  switch (event->type) {
+    case BLE_BR_GAP_EVENT_USER_CONFIRM:
+      prv_pair_confirm(event);
+      break;
+    case BLE_BR_GAP_EVENT_PAIRING_COMPLETE:
+      if (prv_is_pairing_with(event->pairing_complete.addr)) {
+        prv_pair_end(event->pairing_complete.status);
+      }
+      break;
+    /* What ends it before it gets that far. */
+    case BLE_BR_GAP_EVENT_CONNECT:
+      if (event->connect.status != 0 && prv_is_pairing_with(event->connect.addr)) {
+        prv_pair_end(event->connect.status);
+      }
+      break;
+    case BLE_BR_GAP_EVENT_DISCONNECT:
+      if (prv_is_pairing_with(event->disconnect.addr)) {
+        prv_pair_end(event->disconnect.reason);
+      }
+      break;
+    default:
+      break;
   }
 }
 
@@ -345,6 +444,59 @@ bool bt_handsfree_is_connected(void) {
   return atomic_load(&s_connected);
 }
 
+int bt_handsfree_get_last_error(void) {
+  return atomic_load(&s_last_error);
+}
+
+static void prv_find_phone(const struct pbl_bt_bond_info *info, void *user_data) {
+  /* Only a public address is that of the phone over Classic too. */
+  if (info->addr.type == BLE_ADDR_PUBLIC) {
+    *(ble_addr_t *)user_data = info->addr;
+  }
+}
+
+static int prv_pair_call(void *arg) {
+  const ble_addr_t *phone = arg;
+  int ret;
+
+  /* A key the phone does not have would be tried instead of pairing. */
+  (void)ble_br_gap_delete_link_key(phone->val);
+  if (ble_br_gap_set_pairable(true) != 0) {
+    return -EIO;
+  }
+
+  memcpy(s_pair_addr, phone->val, sizeof(s_pair_addr));
+  s_pairing = true;
+  atomic_store(&s_last_error, -EINPROGRESS);
+
+  /* The hands-free service secures the link, which pairs without a key. */
+  ret = pbl_bt_link_connect(s_pair_addr);
+  if (ret != 0) {
+    prv_pair_end(BLE_HS_EUNKNOWN);
+  }
+
+  return ret;
+}
+
+int bt_handsfree_pair(void) {
+  ble_addr_t phone = {.type = BLE_ADDR_RANDOM};
+
+  if (!bt_handsfree_is_enabled()) {
+    return -EAGAIN;
+  }
+  if (bt_handsfree_is_connected()) {
+    return -EALREADY;
+  }
+
+  pbl_bt_foreach_bond(prv_find_phone, &phone);
+  if (phone.type != BLE_ADDR_PUBLIC) {
+    atomic_store(&s_last_error, -ENOENT);
+    return -ENOENT;
+  }
+
+  return ble_br_gap_call(prv_pair_call, &phone);
+}
+
 int bt_handsfree_answer(void) {
   int ret;
 
@@ -368,10 +520,38 @@ int bt_handsfree_hangup(void) {
   return ret;
 }
 
-#ifdef CONFIG_SHELL
-#include <errno.h>
-#include <string.h>
+int bt_handsfree_toggle_assistant(void) {
+  struct pbl_bt_handsfree_status status;
+  bool on;
+  int ret;
 
+  if (pbl_bt_handsfree_get_status(nullptr, &status) != 0) {
+    return -ENOTCONN;
+  }
+  if (status.call != PBL_BT_HANDSFREE_CALL_IDLE) {
+    return -EBUSY;
+  }
+
+  on = !atomic_load(&s_audio_wanted);
+  atomic_store(&s_audio_wanted, on);
+  ret = pbl_bt_handsfree_set_assistant(nullptr, on);
+  if (!on) {
+    /* Whatever the phone makes of it, the microphone is closed. */
+    (void)pbl_bt_handsfree_set_audio(nullptr, false);
+  } else if (ret == 0) {
+    (void)pbl_delayed_work_reschedule(&pbl_sys_workq, &s_assistant_timeout_work,
+                                      PBL_MSEC(ASSISTANT_AUDIO_MS));
+  } else {
+    atomic_store(&s_audio_wanted, false);
+  }
+  if (ret != 0) {
+    PBL_LOG_ERR("Could not tell the assistant (%d)", ret);
+  }
+
+  return ret;
+}
+
+#ifdef CONFIG_SHELL
 #include <pbl/shell/shell.h>
 
 static int prv_cmd_calls(const struct pbl_shell *sh, size_t argc, char **argv) {

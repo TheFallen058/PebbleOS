@@ -7,6 +7,7 @@
 #include "factory_reset.h"
 #include "window.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -90,6 +91,8 @@ enum {
 #endif
 #ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
   DebuggingItemHandsfreeCalls,
+  DebuggingItemHandsfreePair,
+  DebuggingItemPhoneAssistant,
 #endif
   DebuggingItem_Count,
 };
@@ -552,6 +555,8 @@ static const char *s_debugging_titles[DebuggingItem_Count] = {
 #endif
 #ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
   [DebuggingItemHandsfreeCalls] = pbl_i18n_noop("Hands-free Calls"),
+  [DebuggingItemHandsfreePair] = pbl_i18n_noop("Pair for Calls"),
+  [DebuggingItemPhoneAssistant] = pbl_i18n_noop("Phone Assistant"),
 #endif
 };
 
@@ -572,6 +577,9 @@ static void prv_debugging_draw_row_callback(GContext *ctx, const Layer *cell_lay
 
   const char *title = pbl_i18n_get(s_debugging_titles[cell_index->row], data);
   const char *subtitle_text = nullptr;
+#ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
+  char error_buffer[24];
+#endif
   if (cell_index->row == DebuggingItemCoreDumpShortcut) {
     subtitle_text = shell_prefs_can_coredump_on_request()
                         ? pbl_i18n_get("10 back-button presses", data)
@@ -612,6 +620,24 @@ static void prv_debugging_draw_row_callback(GContext *ctx, const Layer *cell_lay
   else if (cell_index->row == DebuggingItemHandsfreeCalls) {
     subtitle_text =
         bt_handsfree_is_enabled() ? pbl_i18n_get("Enabled", data) : pbl_i18n_get("Disabled", data);
+  } else if (cell_index->row == DebuggingItemHandsfreePair) {
+    const int error = bt_handsfree_get_last_error();
+
+    if (!bt_handsfree_is_enabled()) {
+      subtitle_text = pbl_i18n_get("Calls are disabled", data);
+    } else if (bt_handsfree_is_connected()) {
+      subtitle_text = pbl_i18n_get("Connected", data);
+    } else if (error == -EINPROGRESS) {
+      subtitle_text = pbl_i18n_get("Pairing", data);
+    } else if (error != 0) {
+      snprintf(error_buffer, sizeof(error_buffer), pbl_i18n_get("Failed: %d", data), error);
+      subtitle_text = error_buffer;
+    } else {
+      subtitle_text = pbl_i18n_get("Not connected", data);
+    }
+  } else if (cell_index->row == DebuggingItemPhoneAssistant) {
+    subtitle_text = bt_handsfree_is_connected() ? pbl_i18n_get("Start / stop", data)
+                                                : pbl_i18n_get("Not connected", data);
   }
 #endif
   menu_cell_basic_draw(ctx, cell_layer, title, subtitle_text, nullptr);
@@ -670,6 +696,12 @@ static void prv_debugging_select_callback(MenuLayer *menu_layer, MenuIndex *cell
 #ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
     case DebuggingItemHandsfreeCalls:
       bt_handsfree_set_enabled(!bt_handsfree_is_enabled());
+      break;
+    case DebuggingItemHandsfreePair:
+      (void)bt_handsfree_pair();
+      break;
+    case DebuggingItemPhoneAssistant:
+      (void)bt_handsfree_toggle_assistant();
       break;
 #endif
     default:

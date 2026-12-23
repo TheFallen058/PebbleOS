@@ -263,6 +263,7 @@ pbl_unit_test(test_bt_gap
     third_party/nimble/mynewt-nimble/porting/nimble/include
   DEFINES
     CONFIG_NIMBLE_LOG_LEVEL=0
+    CONFIG_NIMBLE_BLE_BREDR=1
     CONFIG_NIMBLE_BLE_SM_SC=1
     CONFIG_NIMBLE_BLE_SM_SC_ONLY=1
     CONFIG_NIMBLE_BLE_SM_IO_CAP_DISPLAY_YESNO=1
@@ -284,6 +285,7 @@ pbl_unit_test(test_bt_gap_ignore_repeat
     third_party/nimble/mynewt-nimble/porting/nimble/include
   DEFINES
     CONFIG_NIMBLE_LOG_LEVEL=0
+    CONFIG_NIMBLE_BLE_BREDR=1
     CONFIG_NIMBLE_BLE_SM_SC=1
     CONFIG_NIMBLE_BLE_SM_IO_CAP_DISPLAY_YESNO=1
 )

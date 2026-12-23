@@ -56,7 +56,28 @@ struct pbl_bt_pairing_listener {
   PBL_ITERABLE_SECTION(const struct pbl_bt_pairing_listener, bt_pairing, #_name) = {__VA_ARGS__}
 
 /**
- * @brief Answer a pairing request.
+ * @brief Tell the listeners that a device requests pairing.
+ *
+ * For pairings over Bluetooth Classic, which the application takes from the host itself; those
+ * over Low Energy are told by the GAP event handler. Call it on the NimBLE host task.
+ *
+ * @param conn_handle The connection that is pairing.
+ * @param device_name Name of the device, or NULL if not available.
+ * @param confirmation_token Numeric comparison value to display, or NULL if not available.
+ */
+void pbl_bt_pairing_notify_request(uint16_t conn_handle, const char *device_name,
+                                   const char *confirmation_token);
+
+/**
+ * @brief Tell the listeners that a pairing finished, as @ref pbl_bt_pairing_notify_request.
+ *
+ * @param conn_handle The connection that was pairing.
+ * @param success true if the pairing succeeded.
+ */
+void pbl_bt_pairing_notify_completed(uint16_t conn_handle, bool success);
+
+/**
+ * @brief Answer a pairing request, over Low Energy or Bluetooth Classic.
  *
  * @param conn_handle The connection that is pairing.
  * @param is_confirmed true if the user confirmed the pairing.

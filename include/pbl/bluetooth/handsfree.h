@@ -372,6 +372,19 @@ int pbl_bt_handsfree_hangup(const uint8_t *addr);
 int pbl_bt_handsfree_dial(const uint8_t *addr, const char *number);
 
 /**
+ * @brief Start or stop the voice assistant of the peer.
+ *
+ * A peer that accepts brings the audio of its assistant as it does that of a call, and takes it
+ * back when the assistant is done.
+ *
+ * @param addr Address of the peer whose assistant it is, or @c nullptr for the peer the commands
+ *        go to.
+ * @param on Whether to start it.
+ * @return 0 or a negative errno, as @ref pbl_bt_handsfree_answer.
+ */
+int pbl_bt_handsfree_set_assistant(const uint8_t *addr, bool on);
+
+/**
  * @brief Set the volume: the speaker is set to it, now or when the audio of a call starts, and
  * the peer told.
  *

@@ -12,12 +12,14 @@
  * @brief The calls of the phone over Bluetooth Classic, with their audio on the device.
  *
  * The phone gets its Classic link key from the pairing over Low Energy, and connects its
- * hands-free service by itself. Its calls are then told to the phone call service
+ * hands-free service by itself. A phone paired before, without that key, gets one with
+ * bt_handsfree_pair(). Its calls are then told to the phone call service
  * (@ref services_phone_call) from the @c PhoneCallSource_Handsfree source, which it prefers to
  * the other sources.
  *
  * The audio of a call is only taken once the call was answered here: the audio of any other
- * call is given back to the phone.
+ * call is given back to the phone. So is any audio without a call, but that of the voice
+ * assistant of the phone once it was started here.
  *
  * The phone can only connect while the calls are turned on, which they are not by default: the
  * device does not listen over Classic otherwise.
@@ -67,6 +69,26 @@ void bt_handsfree_set_enabled(bool enabled);
 bool bt_handsfree_is_connected(void);
 
 /**
+ * @brief Pair with the bonded phone over Classic as well, which leaves its bond over Low Energy
+ *        as it is.
+ *
+ * The user confirms it on both devices. The hands-free service is connected after it.
+ *
+ * @return 0 if the phone is being connected to, @c -EAGAIN with the calls turned off,
+ *         @c -EALREADY if the hands-free service is connected, @c -ENOENT without a phone to pair
+ *         with, or another negative errno.
+ */
+int bt_handsfree_pair(void);
+
+/**
+ * @brief Tell how connecting the hands-free service went last.
+ *
+ * @return 0 if nothing failed, @c -EINPROGRESS while pairing, @c -ENOENT without a phone to
+ *         pair with, or the code of the Bluetooth host for the failure.
+ */
+int bt_handsfree_get_last_error(void);
+
+/**
  * @brief Answer the incoming call, and take its audio.
  *
  * @return 0 if the phone was told, or a negative errno.
@@ -79,5 +101,13 @@ int bt_handsfree_answer(void);
  * @return 0 if the phone was told, or a negative errno.
  */
 int bt_handsfree_hangup(void);
+
+/**
+ * @brief Start the voice assistant of the phone, with its audio on the device, or stop it if it
+ *        was started here.
+ *
+ * @return 0 if the phone was told, @c -EBUSY during a call, or another negative errno.
+ */
+int bt_handsfree_toggle_assistant(void);
 
 /** @} */

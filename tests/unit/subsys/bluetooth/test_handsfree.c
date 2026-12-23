@@ -78,6 +78,10 @@ int ble_br_hfp_hf_dial(uint16_t conn_handle, const char *number) {
   return prv_command(conn_handle, "dial");
 }
 
+int ble_br_hfp_hf_send_at(uint16_t conn_handle, const char *at) {
+  return prv_command(conn_handle, at);
+}
+
 int ble_br_hfp_hf_set_volume(uint16_t conn_handle, uint8_t gain) {
   s_gain_handle = conn_handle;
   s_host_volume = gain;
@@ -549,6 +553,11 @@ PBL_TEST(handsfree, commands_for_a_peer) {
   pbl_test_assert_eq(pbl_bt_handsfree_dial(s_b, "112"), 0);
   pbl_test_assert_eq(s_commanded, HANDLE_B);
   pbl_test_assert_str_eq(s_command, "dial");
+
+  pbl_test_assert_eq(pbl_bt_handsfree_set_assistant(s_b, true), 0);
+  pbl_test_assert_str_eq(s_command, "AT+BVRA=1");
+  pbl_test_assert_eq(pbl_bt_handsfree_set_assistant(s_b, false), 0);
+  pbl_test_assert_str_eq(s_command, "AT+BVRA=0");
   pbl_test_assert_eq(pbl_bt_handsfree_set_audio(s_b, true), 0);
   pbl_test_assert_eq(s_commanded, HANDLE_B);
   pbl_test_assert_str_eq(s_command, "audio on");
@@ -572,6 +581,7 @@ PBL_TEST(handsfree, commands_for_a_peer) {
   pbl_test_assert_eq(pbl_bt_handsfree_answer(s_c), -ENOTCONN);
   pbl_test_assert_eq(pbl_bt_handsfree_hangup(s_c), -ENOTCONN);
   pbl_test_assert_eq(pbl_bt_handsfree_dial(s_c, "112"), -ENOTCONN);
+  pbl_test_assert_eq(pbl_bt_handsfree_set_assistant(s_c, true), -ENOTCONN);
   pbl_test_assert_eq(pbl_bt_handsfree_set_audio(s_c, true), -ENOTCONN);
   pbl_test_assert_eq(pbl_bt_handsfree_get_status(s_c, &status), -ENOENT);
   pbl_test_assert_eq(s_commanded, BLE_HS_CONN_HANDLE_NONE);
@@ -593,6 +603,7 @@ PBL_TEST(handsfree, what_the_host_refuses) {
     pbl_test_assert_eq(pbl_bt_handsfree_answer(nullptr), codes[i].ret);
     pbl_test_assert_eq(pbl_bt_handsfree_hangup(nullptr), codes[i].ret);
     pbl_test_assert_eq(pbl_bt_handsfree_dial(nullptr, "112"), codes[i].ret);
+    pbl_test_assert_eq(pbl_bt_handsfree_set_assistant(nullptr, true), codes[i].ret);
     pbl_test_assert_eq(pbl_bt_handsfree_set_audio(nullptr, true), codes[i].ret);
     pbl_test_assert_eq(pbl_bt_handsfree_set_audio(nullptr, false), codes[i].ret);
     pbl_test_assert_eq(pbl_bt_handsfree_set_volume(3U), codes[i].ret);
