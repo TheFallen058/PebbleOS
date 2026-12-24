@@ -520,6 +520,17 @@ int bt_handsfree_hangup(void) {
   return ret;
 }
 
+enum bt_handsfree_assistant bt_handsfree_get_assistant(void) {
+  struct pbl_bt_handsfree_status status;
+
+  if (!atomic_load(&s_audio_wanted) || pbl_bt_handsfree_get_status(nullptr, &status) != 0 ||
+      status.call != PBL_BT_HANDSFREE_CALL_IDLE) {
+    return BT_HANDSFREE_ASSISTANT_OFF;
+  }
+
+  return status.audio ? BT_HANDSFREE_ASSISTANT_ON : BT_HANDSFREE_ASSISTANT_STARTING;
+}
+
 int bt_handsfree_toggle_assistant(void) {
   struct pbl_bt_handsfree_status status;
   bool on;

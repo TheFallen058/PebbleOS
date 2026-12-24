@@ -790,8 +790,10 @@ PBL_TEST(bt_handsfree, assistant_until_the_phone_ends_it) {
   struct pbl_delayed_work *work;
 
   prv_init(true);
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_OFF);
   pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
   pbl_test_assert(s_assistant_on);
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_STARTING);
 
   prv_audio_connected();
   pbl_test_assert_eq(s_set_audio_count, 0);
@@ -799,6 +801,7 @@ PBL_TEST(bt_handsfree, assistant_until_the_phone_ends_it) {
 
   // The audio came in time: it goes on.
   s_status.audio = true;
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_ON);
   work = fake_work_get_next();
   pbl_test_assert(work != nullptr);
   fake_work_fire(work);
@@ -806,6 +809,7 @@ PBL_TEST(bt_handsfree, assistant_until_the_phone_ends_it) {
   pbl_test_assert_eq(s_set_audio_count, 0);
 
   prv_simple(PBL_BT_HANDSFREE_EVENT_AUDIO_DISCONNECTED);
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_OFF);
   prv_assert_audio_refused();
   // Not a call.
   pbl_test_assert_eq(s_event_count, 0);

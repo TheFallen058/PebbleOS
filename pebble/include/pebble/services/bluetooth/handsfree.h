@@ -110,4 +110,21 @@ int bt_handsfree_hangup(void);
  */
 int bt_handsfree_toggle_assistant(void);
 
+/** @brief What the voice assistant of the phone, started here, is at. */
+enum bt_handsfree_assistant {
+  /** It was not started here, or it ended. */
+  BT_HANDSFREE_ASSISTANT_OFF,
+  /** The phone was told, and has not brought its audio yet. */
+  BT_HANDSFREE_ASSISTANT_STARTING,
+  /** Its audio is on the device. */
+  BT_HANDSFREE_ASSISTANT_ON,
+};
+
+/**
+ * @brief Tell what the voice assistant started here is at.
+ *
+ * @return @c BT_HANDSFREE_ASSISTANT_OFF also during a call.
+ */
+enum bt_handsfree_assistant bt_handsfree_get_assistant(void);
+
 /** @} */
