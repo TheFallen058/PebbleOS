@@ -8,3 +8,8 @@ add_subdirectory(notifications)
 add_subdirectory(timeline)
 add_subdirectory(weather)
 add_subdirectory(workout)
+
+pebble_unit_test(test_phone_assistant
+  SOURCES
+    pebble/apps/normal/system/phone_assistant.c
+)

@@ -689,6 +689,14 @@
       "ifdefs": [
         "CONFIG_TOUCH"
       ]
+    },
+    {
+      "id": -103,
+      "enum": "PHONE_ASSISTANT",
+      "md_fn": "phone_assistant_get_app_info",
+      "ifdefs": [
+        "CONFIG_SERVICE_BLUETOOTH_HANDSFREE"
+      ]
     }
   ]
 }
