@@ -77,6 +77,7 @@ static ble_br_gap_event_fn *s_br_gap_fn;
 static struct pbl_bt_link_listener *s_link_listener;
 static int s_link_starts;
 static int s_link_start_ret;
+static int s_link_status_ret;
 static int s_link_stops;
 static const uint8_t *s_disconnected_addr;
 static const uint8_t *s_confirmed_addr;
@@ -149,7 +150,7 @@ int pbl_bt_link_connect(const uint8_t *addr) {
 
 int pbl_bt_link_get_status(const uint8_t *addr, struct pbl_bt_link_status *status) {
   *status = (struct pbl_bt_link_status){.up = true, .conn_handle = CLASSIC_HANDLE};
-  return 0;
+  return s_link_status_ret;
 }
 
 void pbl_bt_pairing_notify_request(uint16_t conn_handle, const char *device_name,
@@ -360,10 +361,34 @@ static void prv_init(bool enabled) {
   prv_reset_counters();
 }
 
+// Running, with the phone connected.
+static void prv_init_connected(void) {
+  prv_init(true);
+  bt_handsfree_handle_start();
+  prv_simple(PBL_BT_HANDSFREE_EVENT_SERVICE_CONNECTED);
+  prv_cancel_work();
+}
+
+// Fires the work that waits this long, which has to be there, and drops what is due before it.
+static void prv_fire_work(uint32_t timeout_ms) {
+  struct pbl_delayed_work *work;
+
+  while ((work = fake_work_get_next()) != nullptr && fake_work_timeout_ms(work) != timeout_ms) {
+    (void)pbl_delayed_work_cancel(work);
+  }
+  pbl_test_assert(work != nullptr);
+  fake_work_fire(work);
+}
+
+#define AUDIO_WAIT_MS 10000
+#define RELEASE_MS    2000
+#define TAKE_AUDIO_MS 1500
+
 PBL_TEST_SETUP(bt_handsfree) {
   s_caps_ret = 0;
   s_class_of_device_ret = 0;
   s_link_start_ret = 0;
+  s_link_status_ret = 0;
   s_disconnected_addr = nullptr;
   s_confirm_count = 0;
   s_bonded = true;
@@ -472,8 +497,9 @@ PBL_TEST(bt_handsfree, calls_without_a_class_of_device) {
 PBL_TEST(bt_handsfree, start_and_stop_with_calls_on) {
   prv_init(true);
 
+  // The phone is only connected to when it is needed.
   bt_handsfree_handle_start();
-  pbl_test_assert_eq(s_link_starts, 1);
+  pbl_test_assert_eq(s_link_starts, 0);
   bt_handsfree_handle_stop();
   pbl_test_assert_eq(s_link_stops, 1);
 }
@@ -492,7 +518,9 @@ PBL_TEST(bt_handsfree, link_that_fails_to_start) {
   prv_init(true);
 
   bt_handsfree_handle_start();
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -EIO);
   pbl_test_assert_eq(s_link_starts, 1);
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_OFF);
 }
 
 PBL_TEST(bt_handsfree, turning_calls_on_and_off_while_running) {
@@ -502,12 +530,11 @@ PBL_TEST(bt_handsfree, turning_calls_on_and_off_while_running) {
   bt_handsfree_set_enabled(true);
   pbl_test_assert(bt_handsfree_is_enabled());
   pbl_test_assert(s_saved_enabled);
-  pbl_test_assert_eq(s_link_starts, 1);
+  pbl_test_assert_eq(s_link_starts, 0);
 
   // No change, nothing to do.
   bt_handsfree_set_enabled(true);
   pbl_test_assert_eq(s_saved_count, 1);
-  pbl_test_assert_eq(s_link_starts, 1);
 
   bt_handsfree_set_enabled(false);
   pbl_test_assert(!bt_handsfree_is_enabled());
@@ -524,11 +551,6 @@ PBL_TEST(bt_handsfree, turning_calls_on_while_stopped_is_saved) {
 
   bt_handsfree_set_enabled(false);
   pbl_test_assert_eq(s_link_stops, 0);
-
-  // Started with the stack.
-  bt_handsfree_set_enabled(true);
-  bt_handsfree_handle_start();
-  pbl_test_assert_eq(s_link_starts, 1);
 }
 
 PBL_TEST(bt_handsfree, bond_deleted_forgets_the_phone) {
@@ -723,10 +745,12 @@ PBL_TEST(bt_handsfree, call_answered_at_the_phone_keeps_its_audio) {
   prv_call(PBL_BT_HANDSFREE_CALL_ACTIVE, nullptr);
   ASSERT_EVENTS(PhoneEventType_Incoming, PhoneEventType_Start);
 
-  pbl_test_assert(fake_work_get_next() == nullptr);
   prv_audio_connected();
   pbl_test_assert_eq(s_set_audio_count, 1);
   pbl_test_assert(!s_set_audio_on);
+  // Nor does the phone stay connected for it.
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert(fake_work_get_next() == nullptr);
 }
 
 PBL_TEST(bt_handsfree, failed_answer) {
@@ -787,9 +811,7 @@ static void prv_assert_audio_refused(void) {
 }
 
 PBL_TEST(bt_handsfree, assistant_until_the_phone_ends_it) {
-  struct pbl_delayed_work *work;
-
-  prv_init(true);
+  prv_init_connected();
   pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_OFF);
   pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
   pbl_test_assert(s_assistant_on);
@@ -802,9 +824,7 @@ PBL_TEST(bt_handsfree, assistant_until_the_phone_ends_it) {
   // The audio came in time: it goes on.
   s_status.audio = true;
   pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_ON);
-  work = fake_work_get_next();
-  pbl_test_assert(work != nullptr);
-  fake_work_fire(work);
+  prv_fire_work(AUDIO_WAIT_MS);
   prv_audio_connected();
   pbl_test_assert_eq(s_set_audio_count, 0);
 
@@ -816,7 +836,7 @@ PBL_TEST(bt_handsfree, assistant_until_the_phone_ends_it) {
 }
 
 PBL_TEST(bt_handsfree, assistant_stopped_here) {
-  prv_init(true);
+  prv_init_connected();
   pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
   prv_audio_connected();
 
@@ -830,9 +850,7 @@ PBL_TEST(bt_handsfree, assistant_stopped_here) {
 }
 
 PBL_TEST(bt_handsfree, assistant_that_does_not_start) {
-  struct pbl_delayed_work *work;
-
-  prv_init(true);
+  prv_init_connected();
 
   // Not told.
   s_assistant_ret = -EIO;
@@ -854,10 +872,7 @@ PBL_TEST(bt_handsfree, assistant_that_does_not_start) {
     .type = PBL_BT_HANDSFREE_EVENT_COMMAND,
     .command = {.result = PBL_BT_HANDSFREE_RESULT_ACCEPTED},
   });
-  work = fake_work_get_next();
-  pbl_test_assert(work != nullptr);
-  pbl_test_assert_eq(fake_work_timeout_ms(work), 10000);
-  fake_work_fire(work);
+  prv_fire_work(AUDIO_WAIT_MS);
   prv_assert_audio_refused();
 
   // Audio that fails.
@@ -867,7 +882,7 @@ PBL_TEST(bt_handsfree, assistant_that_does_not_start) {
 }
 
 PBL_TEST(bt_handsfree, call_takes_over_from_the_assistant) {
-  prv_init(true);
+  prv_init_connected();
   pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
   prv_audio_connected();
 
@@ -882,11 +897,110 @@ PBL_TEST(bt_handsfree, call_takes_over_from_the_assistant) {
   pbl_test_assert_eq(s_assistant_count, 1);
 }
 
+PBL_TEST(bt_handsfree, phone_is_connected_only_for_the_assistant) {
+  prv_init(true);
+  bt_handsfree_handle_start();
+
+  // Told once the phone is connected.
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  pbl_test_assert_eq(s_link_starts, 1);
+  pbl_test_assert_eq(s_assistant_count, 0);
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_STARTING);
+  prv_simple(PBL_BT_HANDSFREE_EVENT_SERVICE_CONNECTED);
+  pbl_test_assert_eq(s_assistant_count, 1);
+  pbl_test_assert(s_assistant_on);
+
+  // It stays connected meanwhile, and not after it.
+  prv_audio_connected();
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 0);
+  prv_simple(PBL_BT_HANDSFREE_EVENT_AUDIO_DISCONNECTED);
+  pbl_test_assert_eq(s_link_stops, 0);
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 1);
+}
+
+PBL_TEST(bt_handsfree, assistant_given_up_while_connecting) {
+  prv_init(true);
+  bt_handsfree_handle_start();
+
+  // Stopped here: the phone has nothing to be told, also if it connects after all.
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  prv_simple(PBL_BT_HANDSFREE_EVENT_SERVICE_CONNECTED);
+  pbl_test_assert_eq(s_assistant_count, 0);
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 1);
+  prv_simple(PBL_BT_HANDSFREE_EVENT_SERVICE_DISCONNECTED);
+
+  // The phone does not connect in time.
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), 0);
+  prv_fire_work(AUDIO_WAIT_MS);
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_OFF);
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 2);
+}
+
+PBL_TEST(bt_handsfree, ringing_call_keeps_the_phone_connected) {
+  prv_init_connected();
+
+  // It may still be answered here.
+  prv_call(PBL_BT_HANDSFREE_CALL_INCOMING, "123");
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 0);
+
+  // Answered at the phone: it is not of here.
+  prv_call(PBL_BT_HANDSFREE_CALL_ACTIVE, nullptr);
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 1);
+}
+
+PBL_TEST(bt_handsfree, call_answered_here_through_another_source) {
+  prv_init(true);
+  bt_handsfree_handle_start();
+
+  bt_handsfree_take_call();
+  pbl_test_assert_eq(s_link_starts, 1);
+  prv_simple(PBL_BT_HANDSFREE_EVENT_SERVICE_CONNECTED);
+
+  // The phone may not have answered yet: the audio is still for here.
+  prv_call(PBL_BT_HANDSFREE_CALL_INCOMING, "123");
+  prv_call(PBL_BT_HANDSFREE_CALL_ACTIVE, nullptr);
+  prv_fire_work(TAKE_AUDIO_MS);
+  pbl_test_assert_eq(s_set_audio_count, 1);
+  pbl_test_assert(s_set_audio_on);
+  prv_audio_connected();
+  pbl_test_assert_eq(s_set_audio_count, 1);
+  pbl_test_assert_eq(s_assistant_count, 0);
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 0);
+
+  prv_call(PBL_BT_HANDSFREE_CALL_IDLE, nullptr);
+  prv_fire_work(RELEASE_MS);
+  pbl_test_assert_eq(s_link_stops, 1);
+}
+
+PBL_TEST(bt_handsfree, call_is_left_to_the_phone_with_calls_off) {
+  prv_init(false);
+  bt_handsfree_handle_start();
+  bt_handsfree_take_call();
+  pbl_test_assert_eq(s_link_starts, 0);
+  prv_assert_audio_refused();
+}
+
 PBL_TEST(bt_handsfree, no_assistant_without_a_phone) {
   prv_init(true);
   s_status_ret = -ENOENT;
   pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -ENOTCONN);
   pbl_test_assert_eq(s_assistant_count, 0);
+
+  // Bluetooth stopped, or a phone without a Classic key.
+  s_status_ret = 0;
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -ENOTCONN);
+  bt_handsfree_handle_start();
+  s_link_status_ret = -ENOENT;
+  pbl_test_assert_eq(bt_handsfree_toggle_assistant(), -ENOTCONN);
+  pbl_test_assert_eq(bt_handsfree_get_assistant(), BT_HANDSFREE_ASSISTANT_OFF);
 }
 
 PBL_TEST(bt_handsfree, audio_disconnected_without_caps) {

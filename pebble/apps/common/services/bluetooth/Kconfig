@@ -54,9 +54,9 @@ config SERVICE_BLUETOOTH_HANDSFREE
       Take the calls of the phone over Bluetooth Classic, with their
       audio on the microphone and the speaker once a call is answered on
       the device. The phone gets its Classic link key from the pairing
-      over Low Energy. While the hands-free service of the phone is
-      connected, its calls are shown from there instead of from the
-      notifications or the phone app.
+      over Low Energy. The phone is only connected to once its assistant
+      is started or a call is answered on the device, so that it does not
+      take the device for all its calls.
 
 module = SERVICE_BLUETOOTH
 module-str = Bluetooth

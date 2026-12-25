@@ -11,9 +11,9 @@
  * @ingroup services_bluetooth
  * @brief The calls of the phone over Bluetooth Classic, with their audio on the device.
  *
- * The phone gets its Classic link key from the pairing over Low Energy, and connects its
- * hands-free service by itself. A phone paired before, without that key, gets one with
- * bt_handsfree_pair(). Its calls are then told to the phone call service
+ * The phone gets its Classic link key from the pairing over Low Energy. A phone paired before,
+ * without that key, gets one with bt_handsfree_pair(). Its calls are then told to the phone call
+ * service
  * (@ref services_phone_call) from the @c PhoneCallSource_Handsfree source, which it prefers to
  * the other sources.
  *
@@ -21,8 +21,9 @@
  * call is given back to the phone. So is any audio without a call, but that of the voice
  * assistant of the phone once it was started here.
  *
- * The phone can only connect while the calls are turned on, which they are not by default: the
- * device does not listen over Classic otherwise.
+ * The phone is only connected while its assistant was started here, or a call was answered here:
+ * phones make a hands-free device that stays connected the one for all their calls. The calls
+ * have to be turned on for it, which they are not by default.
  * @{
  */
 
@@ -30,8 +31,8 @@
 void bt_handsfree_init(void);
 
 /**
- * @brief Take connections over Classic, if the calls are turned on. Call it each time the
- *        Bluetooth stack has started.
+ * @brief Let the service connect to the phone when it is needed. Call it each time the Bluetooth
+ *        stack has started.
  */
 void bt_handsfree_handle_start(void);
 
@@ -48,16 +49,16 @@ void bt_handsfree_handle_bond_deleted(const uint8_t *addr);
 /**
  * @brief Tell whether the calls are turned on.
  *
- * @return True if the phone can connect over Classic while the Bluetooth stack runs.
+ * @return True if the service connects to the phone when it is needed.
  */
 bool bt_handsfree_is_enabled(void);
 
 /**
  * @brief Turn the calls on or off, which is kept across resets.
  *
- * Turned off, the phone is disconnected over Classic, and cannot connect.
+ * Turned off, the phone is disconnected over Classic, and not connected to.
  *
- * @param enabled Whether the phone can connect over Classic.
+ * @param enabled Whether the service connects to the phone when it is needed.
  */
 void bt_handsfree_set_enabled(bool enabled);
 
@@ -72,7 +73,7 @@ bool bt_handsfree_is_connected(void);
  * @brief Pair with the bonded phone over Classic as well, which leaves its bond over Low Energy
  *        as it is.
  *
- * The user confirms it on both devices. The hands-free service is connected after it.
+ * The user confirms it on both devices.
  *
  * @return 0 if the phone is being connected to, @c -EAGAIN with the calls turned off,
  *         @c -EALREADY if the hands-free service is connected, @c -ENOENT without a phone to pair
@@ -96,6 +97,12 @@ int bt_handsfree_get_last_error(void);
 int bt_handsfree_answer(void);
 
 /**
+ * @brief Connect to the phone and take the audio of the call that was just answered here through
+ *        another source. Without the phone in time, the audio stays there.
+ */
+void bt_handsfree_take_call(void);
+
+/**
  * @brief Reject the incoming call, or end the one in course.
  *
  * @return 0 if the phone was told, or a negative errno.
@@ -104,9 +111,11 @@ int bt_handsfree_hangup(void);
 
 /**
  * @brief Start the voice assistant of the phone, with its audio on the device, or stop it if it
- *        was started here.
+ *        was started here. The phone is connected to first if it is not.
  *
- * @return 0 if the phone was told, @c -EBUSY during a call, or another negative errno.
+ * @return 0 if the phone was told or is being connected to, @c -EBUSY during a call,
+ *         @c -ENOTCONN with the calls turned off or without a paired phone, or another negative
+ *         errno.
  */
 int bt_handsfree_toggle_assistant(void);
 
@@ -114,7 +123,7 @@ int bt_handsfree_toggle_assistant(void);
 enum bt_handsfree_assistant {
   /** It was not started here, or it ended. */
   BT_HANDSFREE_ASSISTANT_OFF,
-  /** The phone was told, and has not brought its audio yet. */
+  /** The phone is being connected to or was told, and has not brought its audio yet. */
   BT_HANDSFREE_ASSISTANT_STARTING,
   /** Its audio is on the device. */
   BT_HANDSFREE_ASSISTANT_ON,

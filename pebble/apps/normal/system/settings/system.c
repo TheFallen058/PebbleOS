@@ -633,11 +633,11 @@ static void prv_debugging_draw_row_callback(GContext *ctx, const Layer *cell_lay
       snprintf(error_buffer, sizeof(error_buffer), pbl_i18n_get("Failed: %d", data), error);
       subtitle_text = error_buffer;
     } else {
-      subtitle_text = pbl_i18n_get("Not connected", data);
+      subtitle_text = pbl_i18n_get("Connects when used", data);
     }
   } else if (cell_index->row == DebuggingItemPhoneAssistant) {
-    subtitle_text = bt_handsfree_is_connected() ? pbl_i18n_get("Start / stop", data)
-                                                : pbl_i18n_get("Not connected", data);
+    subtitle_text = bt_handsfree_is_enabled() ? pbl_i18n_get("Start / stop", data)
+                                              : pbl_i18n_get("Calls are disabled", data);
   }
 #endif
   menu_cell_basic_draw(ctx, cell_layer, title, subtitle_text, nullptr);

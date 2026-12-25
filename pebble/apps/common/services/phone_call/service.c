@@ -34,7 +34,9 @@ PBL_LOG_MODULE_DEFINE(service_phone_call, CONFIG_SERVICE_PHONE_CALL_LOG_LEVEL);
 //! - We don't show the ongoing call UI because we must continue to poll so that we know when the
 //!   call ends, which consumes a lot of battery especially for longer calls. On iOS 9, we only
 //!   know when the phone stops ringing, we don't know what happens after the user accepts/rejects
-//! With hands-free (Bluetooth Classic) connected, on either:
+//! Hands-free (Bluetooth Classic) is only connected once it is used from the watch. A call of the
+//! PP answered on the watch brings its audio there, and stays with the PP otherwise. With
+//! hands-free connected already, on either:
 //! - The phone tells its calls there, and the watch answers, declines and hangs up there too.
 //! - What the other sources tell of the same call only gives who calls. A call they are the only
 //!   ones to tell, as some apps make, is shown from them once hands-free had its time to tell it.
@@ -457,6 +459,9 @@ void phone_call_answer(void) {
 #endif
   } else {
     pp_answer_call(s_call_identifier);
+#ifdef CONFIG_SERVICE_BLUETOOTH_HANDSFREE
+    bt_handsfree_take_call();
+#endif
   }
 }
 

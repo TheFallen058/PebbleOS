@@ -6,6 +6,7 @@
 
 #include <fff.h>
 #include <pbl_test.h>
+#include <pebble/core/comm_session.h>
 #include <pebble/services/bluetooth/handsfree.h>
 #include <pebble/services/evented_timer.h>
 #include <pebble/services/notifications/alerts.h>
@@ -13,6 +14,7 @@
 #include <pebble/services/phone_call_util.h>
 
 extern PBL_T_STATIC void prv_handle_phone_event(void *data);
+extern PBL_T_STATIC void prv_handle_mobile_app_event(void *data, void *context);
 
 ///////////////////////////////////////////////////////////
 // Stubs
@@ -68,6 +70,7 @@ bool bt_handsfree_is_connected(void) {
 
 FAKE_VALUE_FUNC(int, bt_handsfree_answer);
 FAKE_VALUE_FUNC(int, bt_handsfree_hangup);
+FAKE_VOID_FUNC(bt_handsfree_take_call);
 FAKE_VOID_FUNC(ancs_perform_action, uint32_t, uint8_t);
 FAKE_VOID_FUNC(ancs_phone_call_temporarily_block_missed_calls);
 FAKE_VOID_FUNC(pp_answer_call, uint32_t);
@@ -110,6 +113,7 @@ static void prv_put_handsfree(PhoneEventType type, PebblePhoneCaller *caller) {
 static void prv_reset_fakes(void) {
   RESET_FAKE(bt_handsfree_answer);
   RESET_FAKE(bt_handsfree_hangup);
+  RESET_FAKE(bt_handsfree_take_call);
   RESET_FAKE(ancs_perform_action);
   RESET_FAKE(ancs_phone_call_temporarily_block_missed_calls);
   RESET_FAKE(pp_answer_call);
@@ -348,4 +352,34 @@ PBL_TEST(phone_call_handsfree, not_connected) {
 
   phone_call_answer();
   pbl_test_assert_eq(ancs_perform_action_fake.call_count, 1);
+  // iOS shows no call in course here, from which to end it
+  pbl_test_assert_eq(bt_handsfree_take_call_fake.call_count, 0);
+}
+
+PBL_TEST(phone_call_handsfree, call_of_the_phone_app_answered_on_the_watch) {
+  const PebbleCommSessionEvent app = {.is_open = true, .is_system = true};
+
+  s_handsfree_connected = false;
+  prv_handle_mobile_app_event(comm_session_event_pack(app), nullptr);
+
+  prv_put(PhoneEventType_Incoming, PhoneCallSource_PP, 0, &s_named);
+  pbl_test_assert_eq(phone_ui_handle_incoming_call_fake.call_count, 1);
+  pbl_test_assert_eq(bt_handsfree_take_call_fake.call_count, 0);
+
+  // The phone app answers it, and hands-free brings its audio
+  phone_call_answer();
+  pbl_test_assert_eq(pp_answer_call_fake.call_count, 1);
+  pbl_test_assert_eq(bt_handsfree_take_call_fake.call_count, 1);
+  pbl_test_assert_eq(bt_handsfree_answer_fake.call_count, 0);
+
+  // What hands-free then tells of it is left out: the phone app tells how it goes
+  prv_put_handsfree(PhoneEventType_Start, nullptr);
+  pbl_test_assert_eq(phone_ui_handle_call_start_fake.call_count, 0);
+  prv_put(PhoneEventType_Start, PhoneCallSource_PP, 0, nullptr);
+  pbl_test_assert_eq(phone_ui_handle_call_start_fake.call_count, 1);
+  prv_put_handsfree(PhoneEventType_End, nullptr);
+  pbl_test_assert_eq(phone_ui_handle_call_end_fake.call_count, 0);
+
+  phone_call_decline();
+  pbl_test_assert_eq(pp_decline_call_fake.call_count, 1);
 }
