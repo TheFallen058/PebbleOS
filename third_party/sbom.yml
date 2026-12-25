@@ -139,9 +139,9 @@ components:
     nested: [ext]
     supplier: The Apache Software Foundation
     description: Apache NimBLE Bluetooth LE stack with PebbleOS changes
-    commit: b5b537c47aa9d9f94a67b203cc899a3d435ac4f5
+    commit: 36ac419c5512213c17e48f1cc8c72bd2b552ae3b
     license: Apache-2.0
-    purl: pkg:github/TheFallen058/mynewt-nimble@b5b537c47aa9d9f94a67b203cc899a3d435ac4f5
+    purl: pkg:github/TheFallen058/mynewt-nimble@36ac419c5512213c17e48f1cc8c72bd2b552ae3b
     url: https://github.com/TheFallen058/mynewt-nimble
 
   - name: aic8800-firmware
